@@ -27,11 +27,11 @@ h2{margin:29px 0 12px}
 #level{flex-wrap:wrap}
 #maps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px 10px;margin-bottom:12px;align-items:stretch}
 @media(max-width:780px){#maps{grid-template-columns:repeat(2,minmax(0,1fr))}}
-#maps button{display:flex;flex-direction:column;align-items:center;text-align:center}
-#maps button{padding:0 0 10px;overflow:hidden;flex:1;position:relative;font-size:19px}
-#maps canvas{margin-bottom:8px}
-#maps button span{white-space:nowrap;font-size:inherit}
-@media(max-width:340px){#maps button span{font-size:14px}}
+#maps button{position:relative;overflow:hidden;padding:0;border:3px solid black;box-shadow:0 4px black;aspect-ratio:1.15;width:100%;font-size:clamp(15px,2vw,18px)}
+#maps canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#maps .caption{position:absolute;inset:auto 0 0;padding:24px 2px 9px;background:linear-gradient(transparent,#000b 45%,#000e);color:white;line-height:1.15;text-shadow:0 1px 3px black}
+#maps [aria-pressed=true] .caption{color:#ffda51}
+@media(max-width:340px){#maps .caption{font-size:14px}}
 #maps [aria-pressed=true]:after{content:'✓';position:absolute;right:8px;top:8px;border:2px solid;border-radius:50%;background:#ffda51;width:26px;height:26px}
 #keys{margin:25px 0 20px;flex-wrap:wrap}
 .key{display:flex;align-items:center;gap:6px;font:bold 17px system-ui}
@@ -46,7 +46,7 @@ kbd{background:var(--paper);border:2px solid;border-radius:5px;padding:4px;box-s
 .primary{background:var(--red);font-size:21px;font-weight:900;width:min(330px,85%);padding:14px}
 #play{position:relative;width:min(96vw,144vh,1152px)}
 #hud{justify-content:space-between;margin-bottom:14px;font-size:20px}
-#game{overflow:hidden;position:relative}
+#game{overflow:hidden;position:relative;border-color:black;box-shadow:0 5px black}
 #rules{margin:24px auto;padding:14px 22px;width:fit-content;text-align:left;background:var(--paper);border:2px solid;border-radius:14px;font:800 clamp(17px,2vw,20px)/1.5 system-ui}
 .key output{width:100%;font-weight:800}
 #hardNote{margin:16px 0 0}
@@ -187,16 +187,13 @@ function choices(parent,options,selected,change){
  if(parent==='maps'){
   const el=document.createElement('canvas')
   const words=name.split(' ')
-  if(words.length===3){
-   const first=document.createElement('span')
-   first.textContent=words.slice(0,2).join(' ')
-   b.replaceChildren(first,words[2])
-   b.setAttribute('aria-label',name)
-  }
-  b.prepend(el)
+  const caption=document.createElement('span')
+  caption.className='caption'
+  if(words.length===3)caption.append(words.slice(0,2).join(' '),document.createElement('br'),words[2])
+  else caption.textContent=name
+  b.setAttribute('aria-label',name)
+  b.replaceChildren(el,caption)
   preview(el,i)
-  const [r,g,bTop]=el.getContext('2d').getImageData(0,0,1,1).data
-  b.style.borderTopColor='rgb('+[r,g,bTop].join(',')+')'
  }
  b.onclick=()=>{for(let item of $(parent).querySelectorAll('button'))item.setAttribute('aria-pressed',item===b);change(i)}
  $(parent).append(b)
