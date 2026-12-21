@@ -8,7 +8,7 @@
 :root{--ink:#24213d;--red:#ff6049;--paper:#fffdf3}
 body{margin:0;color:var(--ink);background:radial-gradient(#e2d9bc 1px,transparent 1.5px) 0 0/17px 17px,#fff6dc;font:bold 16px system-ui;display:grid;place-items:center;min-height:100svh}
 main{width:min(840px,94vw);padding:26px 0;text-align:center}
-h1{margin:0;font:1000 clamp(84px,14vw,128px)/1 system-ui;letter-spacing:-.085em;transform:rotate(-5deg) skew(-7deg);color:var(--red);-webkit-text-stroke:5px var(--ink);text-shadow:0 7px var(--ink)}
+h1{margin:0;font:1000 clamp(84px,14vw,128px)/1 system-ui;letter-spacing:.015em;paint-order:stroke fill;color:var(--red);-webkit-text-stroke:5px var(--ink);text-shadow:0 7px var(--ink)}
 header{display:flex;align-items:center;justify-content:center;gap:5%}
 canvas{image-rendering:pixelated;display:block;width:100%}
 header canvas{width:12%;max-width:88px;transform:rotate(-12deg)}
@@ -20,7 +20,7 @@ button:hover{transform:translateY(-3px)}
 button:active{transform:translateY(3px)}
 button[aria-pressed=true]{background:#ffda51}
 .row,#maps,#keys{display:flex;align-items:center;justify-content:center;gap:12px}
-label,h2,.label{font:bold 15px monospace;letter-spacing:2px;text-transform:uppercase}
+label,h2,.label{font:800 18px system-ui}
 label{margin-right:10px}
 h2{margin:29px 0 12px}
 .row+.row{margin-top:15px}
@@ -30,14 +30,20 @@ h2{margin:29px 0 12px}
 #maps canvas{margin-bottom:8px;border-bottom:3px solid}
 #maps [aria-pressed=true]:after{content:'✓';position:absolute;right:8px;top:8px;border:2px solid;border-radius:50%;background:#ffda51;width:26px;height:26px}
 #keys{margin:25px 0 20px;flex-wrap:wrap}
-.key{display:flex;align-items:center;gap:6px;font:bold 15px monospace}
+.key{display:flex;align-items:center;gap:6px;font:bold 17px system-ui}
 .key canvas{width:38px}
 kbd{background:var(--paper);border:2px solid;border-radius:5px;padding:4px;box-shadow:0 2px}
 .primary{background:var(--red);font-size:21px;font-weight:900;width:min(330px,85%);padding:14px}
 #play{position:relative;width:min(96vw,144vh,1152px)}
 #hud{justify-content:space-between;margin-bottom:14px;font-size:20px}
 #game{overflow:hidden;position:relative}
-#rules{font-size:clamp(16px,2vw,20px);line-height:1.5}
+#rules{margin:24px auto;padding:14px 22px;width:fit-content;text-align:left;background:var(--paper);border:2px solid;border-radius:14px;font:500 clamp(17px,2vw,20px)/1.5 system-ui}
+#rules strong{font-weight:800}
+#names{position:absolute;inset:0;pointer-events:none}
+#names span{position:absolute;transform:translateX(-50%);background:var(--ink);color:white;font:800 clamp(12px,min(1.8vw,2.7vh),21px)/1.15 system-ui;padding:1px 4px;border-radius:4px}
+#names .tagged{color:#ffda51}
+#timer,#it{background:var(--paper);padding:4px 9px;border-radius:7px;font-weight:800}
+#hud{gap:8px}
 #ready{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--ink);color:white;text-align:center;border-radius:16px;padding:.55em 1em;font-size:clamp(16px,min(4vw,6vh),48px);font-weight:900;white-space:nowrap;line-height:1.15}
 #number{display:block;color:#ffda51;font-size:2em;font-variant-numeric:tabular-nums}
 #timer{font-variant-numeric:tabular-nums}
@@ -49,11 +55,13 @@ kbd{background:var(--paper);border:2px solid;border-radius:5px;padding:4px;box-s
 h3{font-size:34px;margin:0}
 #back{margin-top:14px;border:none;box-shadow:none}
 [hidden]{display:none!important}
-@media(max-width:560px){#maps button{font-size:14px}.row{gap:6px}button{padding:8px 14px}#hud{font-size:14px}h1{-webkit-text-stroke:3px var(--ink)}}
+@media(max-width:560px){#maps button{font-size:16px}.row{gap:6px}button{padding:8px 14px}#hud{font-size:16px}h1{-webkit-text-stroke:3px var(--ink)}}
 </style>
 <main id="menu">
 <header><canvas></canvas><h1>TAG!</h1><canvas></canvas></header>
-<p id="rules">Arrows above you? You’re IT! Touch another player to tag them.<br>Each round lasts 60 seconds. Whoever is IT at 0:00 is out.<br>Last player standing wins!</p>
+<p id="rules"><strong>Arrows show who’s IT.</strong> If you’re IT, touch someone to make them IT.<br>
+<strong>Run away</strong> if you’re being chased. Each round lasts 60 seconds.<br>
+<strong>At 0:00,</strong> whoever is IT is out. The last player wins!</p>
 <div class="row" id="mode"></div>
 <div class="row" id="level" hidden><label>Difficulty</label></div>
 <div class="row" id="count"><label id="quantity">Players</label></div>
@@ -61,10 +69,13 @@ h3{font-size:34px;margin:0}
 <div id="maps"></div>
 <div id="keys"></div>
 <button class="primary" id="start">Start game ▶</button>
+<div style="margin-top:18px"><button id="testSound">♪ Test sound</button></div>
 </main>
+<div id="audioWarning" role="status" hidden style="position:fixed;bottom:8px;z-index:5;background:#fffdf3;padding:10px">Audio unavailable. Allow sound in your browser and try again.</div>
 <section hidden id="play">
 <div class="row" id="hud"><span id="round"></span><strong id="timer"></strong><span id="it"></span><button id="sound" aria-pressed="true">Sound on</button><button id="pause">Pause</button></div>
 <div id="game"><canvas width="384" height="216" id="field"></canvas>
+<div id="names"></div>
 <div id="ready" hidden><span id="who"></span><strong id="number"></strong></div></div>
 <div id="overlay" hidden><div class="panel"><h3 id="title"></h3><p id="info"></p><button class="primary" id="next"></button><br><button id="back">Main menu</button></div></div>
 </section>
@@ -184,23 +195,50 @@ function build(){
  c=$('field').getContext('2d')
 }
 let audio,soundOn=true
-function enableAudio(){
- if(!soundOn||!window.AudioContext)return
- try{
-  if(!audio)audio=new AudioContext()
-  if(audio.state==='suspended')audio.resume().catch(()=>{})
- }catch{audio=null}
+function audioStatus(){
+ $('audioWarning').hidden=!soundOn||audio?.state==='running'
 }
+function enableAudio(){
+ if(!soundOn)return
+ try{
+  const Context=window.AudioContext||window.webkitAudioContext
+  if(!audio||audio.state==='closed'){
+   audio=new Context()
+   audio.onstatechange=audioStatus
+  }
+  if(audio.state!=='running'){
+   audio.resume().then(audioStatus,audioStatus)
+   setTimeout(audioStatus,800)
+  }else audioStatus()
+ }catch(error){
+  console.warn('Audio startup failed',error)
+  audioStatus()
+ }
+}
+function previewSound(){
+ soundOn=true
+ $('sound').setAttribute('aria-pressed','true')
+ $('sound').textContent='Sound on'
+ enableAudio()
+ tone(523,.23)
+ tone(784,.35,784,.24)
+}
+$('testSound').onclick=previewSound
+document.addEventListener('keydown',e=>{
+ if(!e.repeat&&state==='running'&&audio?.state!=='running')enableAudio()
+})
 function tone(hz,duration,endHz=hz,offset=0){
  if(!soundOn||!audio)return
- const start=audio.currentTime+offset
+ const start=audio.currentTime+.035+offset
  const osc=audio.createOscillator(),gain=audio.createGain()
  osc.frequency.setValueAtTime(hz,start)
  osc.frequency.exponentialRampToValueAtTime(endHz,start+duration)
  gain.gain.setValueAtTime(0,start)
- gain.gain.linearRampToValueAtTime(.16,start+.006)
+ gain.gain.linearRampToValueAtTime(.28,start+.008)
+ gain.gain.setValueAtTime(.28,start+duration*.58)
  gain.gain.exponentialRampToValueAtTime(.0001,start+duration)
- osc.connect(gain).connect(audio.destination)
+ osc.connect(gain)
+ gain.connect(audio.destination)
  osc.start(start)
  osc.stop(start+duration)
 }
@@ -208,12 +246,19 @@ $('sound').onclick=()=>{
  soundOn=!soundOn
  $('sound').setAttribute('aria-pressed',soundOn)
  $('sound').textContent=soundOn?'Sound on':'Sound off'
- if(soundOn){enableAudio();tone(740,.13)}
+ if(soundOn)previewSound()
+ else audioStatus()
 }
 function begin(){
  enableAudio()
  tone(440,.24)
  players.forEach((p,i)=>Object.assign(p,{x:i%2?340:44,y:(i===1||i===2)?178:38,think:0,moving:false,flip:i%2}))
+ $('names').replaceChildren()
+ for(const p of players){
+  p.label=document.createElement('span')
+  p.label.textContent=p.bot?'B'+p.id:'P'+(p.id+1)
+  $('names').append(p.label)
+ }
  tagged=players[Math.floor(Math.random()*players.length)]
  remaining=60;delay=3;lock=0;state='running';held.clear()
  $('overlay').hidden=true;$('round').textContent=maps[map]+' · Round '+(amount-players.length+1)
@@ -232,7 +277,7 @@ function dialog(title,info,button,action){
 function pause(){
  if(state!=='running')return
  state='paused'
- dialog('Paused','Press Escape to resume.','Resume',()=>{last=performance.now();state='running';$('overlay').hidden=true})
+ dialog('Paused','Press Escape to resume.','Resume',()=>{enableAudio();last=performance.now();state='running';$('overlay').hidden=true})
 }
 $('pause').onclick=pause;$('start').onclick=start
 $('back').onclick=()=>{state='menu';$('play').hidden=true;$('menu').hidden=false}
@@ -319,13 +364,14 @@ function tick(dt){
 function draw(){
  c.drawImage(terrain,0,0)
  $('timer').textContent=Math.ceil(remaining)===60?'1:00':'0:'+String(Math.ceil(remaining)).padStart(2,'0')
- $('it').textContent=nameOf(tagged)+' is it!'
+ $('it').textContent=nameOf(tagged)+' is IT!'
  for(let p of players){
  let {x,y,id}=p
  rect(x-6,y+5,12,3,'#24213d40')
  runner(id,x,y,p.moving&&Math.floor(remaining*10)%2,p.flip)
- c.font='bold 8px monospace';c.textAlign='center'
- rect(x-7,y+8,14,10,ink);c.fillStyle='white';c.fillText((p.bot?'B'+id:'P'+(id+1)),Math.round(x),Math.round(y)+16)
+ p.label.style.left=(x/384*100)+'%'
+ p.label.style.top='min('+((y+8)/216*100)+'%, calc(100% - 1.15em - 2px))'
+ p.label.classList.toggle('tagged',p===tagged)
  if(p===tagged){
  let top=Math.max(1,y-22+Math.sin(remaining*8)*2)
  for(let j=0;j<2;j++)sprite(['000...000','0100.0010','001000100','.0011100.','..00100..','...000...'],x-4,top+j*6,[ink,lock>0?'white':'#ff4934'])
