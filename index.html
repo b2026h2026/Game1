@@ -31,7 +31,7 @@ h2{margin:29px 0 12px}
 #maps .caption{position:absolute;inset:auto 0 0;padding:0 2px 7px;color:white;line-height:1.15;font-weight:900;paint-order:stroke fill;-webkit-text-stroke:4px black;text-shadow:0 2px 1px black}
 #maps [aria-pressed=true] .caption{color:#ffda51}
 @media(max-width:340px){#maps .caption{font-size:14px}}
-#maps [aria-pressed=true]:after{content:'✓';position:absolute;right:8px;top:8px;border:2px solid;border-radius:50%;background:#ffda51;width:26px;height:26px}
+#maps [aria-pressed=true]::after{content:'';position:absolute;right:8px;top:8px;border:2px solid;border-radius:50%;background:#ffda51 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12L10 18L20 6' fill='none' stroke='%2324213d' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/22px 22px no-repeat;width:26px;height:26px}
 #keys{margin:25px 0 20px;flex-wrap:wrap}
 .key{display:flex;align-items:center;gap:6px;font:bold 17px system-ui}
 .key canvas{width:38px}
@@ -170,10 +170,23 @@ function preview(el,i){
   ctx.fillStyle=i===plainMap?plainColor:'#534dae'
   ctx.fillRect(0,0,224,120)
   if(i===randomMap){
-   ctx.textAlign='center'
-   ctx.font='900 68px system-ui'
-   ctx.fillStyle='#ffda51'
-   ctx.fillText('?',112,75)
+   ctx.translate(112,43)
+   ctx.rotate(-Math.PI/12)
+   for(const [y,fill] of [[5,'#ada7ee'],[0,'#fffdf3']]){
+    ctx.beginPath()
+    ctx.roundRect(-30,y-30,60,60,10)
+    ctx.fillStyle=fill
+    ctx.fill()
+    ctx.strokeStyle=ink
+    ctx.lineWidth=4
+    ctx.stroke()
+   }
+   ctx.fillStyle=ink
+   for(const [x,y] of [[-15,-15],[15,-15],[0,0],[-15,15],[15,15]]){
+    ctx.beginPath()
+    ctx.arc(x,y,5,0,2*Math.PI)
+    ctx.fill()
+   }
   }
   return
  }
