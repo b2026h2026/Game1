@@ -33,7 +33,10 @@ h2{margin:29px 0 12px}
 .key{display:flex;align-items:center;gap:6px;font:bold 17px system-ui}
 .key canvas{width:38px}
 .key{flex-wrap:wrap;width:176px;justify-content:center}
-.key select{width:90%;font:700 16px system-ui;color:var(--ink);background:var(--paper);border:2px solid;border-radius:8px;padding:5px;cursor:pointer}
+.swatches{display:grid;grid-template-columns:repeat(4,34px);gap:6px}
+.swatches button{background:var(--paint);padding:0;height:34px;border-radius:50%;border:2px solid;box-shadow:none}
+.swatches [aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px}
+.swatches [aria-pressed=true]::after{content:'✓';font:900 20px system-ui}
 #keys{margin-top:10px}
 kbd{background:var(--paper);border:2px solid;border-radius:5px;padding:4px;box-shadow:0 2px}
 .primary{background:var(--red);font-size:21px;font-weight:900;width:min(330px,85%);padding:14px}
@@ -167,20 +170,35 @@ function roster(){
  let el=document.createElement('div');el.className='key'
  el.innerHTML='<canvas></canvas>P'+(j+1)+' <kbd>'+['W A S D','↑ ← ↓ →','I J K L','T F G H'][j]+'</kbd>'
  if(solo&&j)el.innerHTML='<canvas></canvas>Bot '+j
- const picker=document.createElement('select')
- picker.setAttribute('aria-label',nameOf({id:j})+' color')
- for(const [name,value] of Object.entries(palette))picker.add(new Option(name,value))
- picker.value=colors[j]
- picker.onchange=()=>{
-  const other=colors.indexOf(picker.value)
-  if(other>=0)colors[other]=colors[j]
-  colors[j]=picker.value
-  roster()
-  $('keys').children[j].querySelector('select').focus()
+ const picker=document.createElement('div')
+ picker.className='swatches'
+ for(const [name,value] of Object.entries(palette)){
+  const button=document.createElement('button')
+  button.title=name
+  button.setAttribute('aria-label',nameOf({id:j})+' '+name)
+  button.style.setProperty('--paint',value)
+  button.dataset.color=value
+  button.onclick=()=>{
+   const other=colors.indexOf(value)
+   if(other>=0)colors[other]=colors[j]
+   colors[j]=value
+   refreshColors()
+  }
+  picker.append(button)
  }
  el.append(picker)
- icon(el.firstChild,j);$('keys').append(el)
+ $('keys').append(el)
  }
+ refreshColors()
+}
+function refreshColors(){
+ document.querySelectorAll('header canvas').forEach(icon)
+ document.querySelectorAll('.key').forEach((el,id)=>{
+  icon(el.firstChild,id)
+  el.querySelectorAll('button').forEach(button=>{
+   button.setAttribute('aria-pressed',button.dataset.color===colors[id])
+  })
+ })
 }
 choices('count',[2,3,4],0,i=>{amount=i+2;roster()})
 choices('level',['Easy','Medium','Hard'],1,i=>difficulty=i)
@@ -265,7 +283,9 @@ $('sound').onclick=()=>{
  if(soundOn)previewSound()
  else audioStatus()
 }
+let chaseHuman=false
 function begin(){
+ chaseHuman=false
  enableAudio()
  tone(440,.24)
  players.forEach((p,i)=>Object.assign(p,{x:i%2?340:44,y:(i===1||i===2)?178:38,think:0,moving:false,flip:i%2}))
@@ -306,7 +326,7 @@ function move(p,axis,d){
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
 function plan(p){
  const chasing=p===tagged
- const targets=players.filter(q=>q!==p)
+ const targets=players.filter(q=>q!==p&&(!chaseHuman||!q.bot))
  const queue=[{x:p.x,y:p.y,depth:0}]
  const seen=new Set([Math.round(p.y)*512+Math.round(p.x)])
  let best=queue[0],score=-Infinity
@@ -374,8 +394,10 @@ function tick(dt){
  p.moving=dx||dy
  move(p,'x',dx*speed);move(p,'y',dy*speed)
  }
- for(let p of players)if(p!==tagged&&lock<=0&&Math.abs(p.x-tagged.x)<=12&&Math.abs(p.y-tagged.y)<=13){
+ for(let p of players)if(p!==tagged&&(!chaseHuman||!p.bot)&&lock<=0&&Math.abs(p.x-tagged.x)<=12&&Math.abs(p.y-tagged.y)<=13){
  tone(320,.12,780);tone(880,.17,1250,.08)
+ // After a Hard bot tags another bot, the next tag must involve the human.
+ chaseHuman=solo&&difficulty===2&&tagged.bot&&p.bot
  tagged=p;slowUntil=remaining-2;players.forEach(q=>q.think=0);lock=1;break
  }
 }
