@@ -25,7 +25,9 @@ label{margin-right:10px}
 h2{margin:29px 0 12px}
 .row+.row{margin-top:15px}
 #level{flex-wrap:wrap}
-#maps{gap:2.5%}
+#maps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px 10px;margin-bottom:12px;align-items:stretch}
+@media(max-width:780px){#maps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#maps button{display:flex;flex-direction:column;align-items:center;text-align:center}
 #maps button{padding:0 0 10px;overflow:hidden;flex:1;position:relative;font-size:19px}
 #maps canvas{margin-bottom:8px;border-bottom:3px solid}
 #maps [aria-pressed=true]:after{content:'✓';position:absolute;right:8px;top:8px;border:2px solid;border-radius:50%;background:#ffda51;width:26px;height:26px}
@@ -72,15 +74,6 @@ tbody th{text-align:left}
 .balance{background:#ffdf76;border-radius:12px;padding:2px 9px;font-size:15px}
 #results p{margin:5px 0 16px}
 #home{margin-top:16px}
-#shop{width:min(920px,95vw);text-align:center;padding:24px 0}
-#catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:18px;margin:22px 0}
-#catalog button{padding:0 0 12px;overflow:hidden;font-size:19px}
-#catalog canvas{margin-bottom:8px;border-bottom:3px solid}
-#catalog small{display:block;margin-top:4px}
-#catalog button:disabled{cursor:default;transform:none}
-#catalog button:disabled[aria-pressed=false] small{color:#72584e}
-#buyer,#funds{font:inherit;padding:8px;border-radius:10px;color:var(--ink);background:var(--paper)}
-#funds{background:#ffda51}
 </style>
 <main id="menu">
 <p id="bonus" role="status" hidden></p>
@@ -88,7 +81,6 @@ tbody th{text-align:left}
 <p id="rules">Arrows show who’s IT. If you’re IT, touch someone to make them IT.<br>
 Run away if you’re being chased. Each round lasts 60 seconds.<br>
 At 0:00, whoever is IT is out. The last player wins!</p>
-<button id="shopButton" style="margin-bottom:20px"></button>
 <div class="row" id="mode"></div>
 <div class="row" id="level" hidden><label>Difficulty</label></div>
 <div class="row" id="count"><label id="quantity">Players</label></div>
@@ -106,13 +98,6 @@ At 0:00, whoever is IT is out. The last player wins!</p>
 <div id="names"></div>
 <div id="ready" hidden><span id="who"></span><strong id="number"></strong></div></div>
 <div id="overlay" hidden><div class="panel"><h3 id="title"></h3><p id="info"></p><button class="primary" id="next"></button><br><button id="back">Main menu</button></div></div>
-</section>
-<section id="shop" hidden>
-<h3>Background shop</h3>
-<p id="notice" role="status"></p>
-<select id="buyer" aria-label="Pay with player coins"></select> <span id="funds"></span>
-<div id="catalog"></div>
-<button id="closeShop">Back to menu</button>
 </section>
 <section id="results" class="panel" hidden>
 <h2>Game over</h2>
@@ -139,7 +124,7 @@ try{
  if(Array.isArray(saved)&&saved.length===4&&new Set(saved).size===4&&saved.every(v=>Object.values(palette).includes(v)))colors.splice(0,4,...saved)
 }catch{} // Storage may be unavailable in private browsing.
 const bindings=['wasd',['ArrowUp','ArrowLeft','ArrowDown','ArrowRight'],'ijkl','tfgh']
-const maps=['Snowy Pine Peaks','Palm Cove Beach','Red Rock Desert']
+const maps=['Snowy Pine Peaks','Palm Cove Beach','Red Rock Desert','Neon Circuit Board','Autumn Leaf Shower','Cotton Candy Clouds','Savanna Zoo','Miami Sunset','Alien Starfield','Dinosaur Valley']
 const palettes=[
  ['#89d7ff','#daefff','#a8d3f6','#f6ffff','#31788a','#194967'],
  ['#6edfff','#ffe294','#ffbd63','#fff2bd','#4bc569','#22845e'],
@@ -184,6 +169,11 @@ function plant(x,y){
  }
 }
 function preview(el,i){
+ if(i>=3){
+  el.width=224;el.height=120
+  scenery(el.getContext('2d'),i-2)
+  return
+ }
  map=i;el.width=112;el.height=60;c=el.getContext('2d')
  let [sky,sand,shade,light]=palettes[i]
  rect(0,0,112,60,sky)
@@ -269,12 +259,11 @@ choices('mode',['Local multiplayer','Solo vs bots'],0,i=>{
  roster()
 })
 choices('maps',maps,1,i=>map=i)
-const themes=['Classic Map','Neon Circuit Board','Autumn Leaf Shower','Cotton Candy Clouds','Savanna Zoo','Miami Sunset','Alien Starfield','Dinosaur Valley']
-let owned=[0],equipped=0,bonusClaimed=false
+let bonusClaimed=false
 const walletKey='tagWallet'
 function saveWallet(){
  try{
-  localStorage.setItem(walletKey,JSON.stringify({balances,owned,equipped,bonusClaimed}))
+  localStorage.setItem(walletKey,JSON.stringify({balances,bonusClaimed}))
   return true
  }catch{return false}
 }
@@ -282,13 +271,8 @@ function loadWallet(){
  try{
   const data=JSON.parse(localStorage.getItem(walletKey))
   if(!data||!Array.isArray(data.balances)||data.balances.length!==4||
-    !data.balances.every(n=>Number.isSafeInteger(n)&&n>=0)||
-    !Array.isArray(data.owned)||!data.owned.includes(0)||
-    !data.owned.every(n=>Number.isInteger(n)&&n>=0&&n<themes.length)||
-    !data.owned.includes(data.equipped))return
+    !data.balances.every(n=>Number.isSafeInteger(n)&&n>=0))return
   balances.splice(0,4,...data.balances)
-  owned=data.owned
-  equipped=data.equipped
   bonusClaimed=data.bonusClaimed===true
  }catch{}
 }
@@ -368,66 +352,43 @@ function scenery(ctx,id){
  }
  ctx.restore()
 }
-function renderShop(){
- const buyer=Number($('buyer').value)
- $('funds').textContent=coinText(balances[buyer])
- $('catalog').replaceChildren()
- themes.forEach((name,id)=>{
-  const cost=id*50,unlocked=owned.includes(id)
-  const b=document.createElement('button')
-  const image=document.createElement('canvas')
-  image.width=384;image.height=216
-  scenery(image.getContext('2d'),id)
-  const action=document.createElement('small')
-  b.disabled=id===equipped||(!unlocked&&balances[buyer]<cost)
-  b.setAttribute('aria-pressed',id===equipped)
-  action.textContent=id===equipped?'Equipped':unlocked?'Equip':(b.disabled?'':'Buy · ')+coinText(cost)
-  b.append(image,name,action)
-  b.onclick=()=>{
-   loadWallet()
-   const buying=!owned.includes(id)
-   if(buying){
-    if(balances[buyer]<cost){renderShop();return}
-    balances[buyer]-=cost
-    owned.push(id)
-   }
-   equipped=id
-   const saved=saveWallet()
-   $('notice').textContent=name+' equipped.'+(buying?' Spent '+coinText(cost)+'.':'')+(saved?'':' Changes only last this session.')
-   renderShop()
-  }
-  $('catalog').append(b)
- })
-}
-function shopLabel(){$('shopButton').textContent='Background shop · '+themes[equipped]}
-shopLabel()
-$('shopButton').onclick=()=>{
- loadWallet()
- $('buyer').replaceChildren()
- for(let i=0;i<(solo?1:amount);i++)$('buyer').add(new Option('Player '+(i+1),i))
- $('notice').textContent='Buy once to unlock for everyone on this browser.'
- $('menu').hidden=true;$('shop').hidden=false;renderShop()
-}
-$('buyer').onchange=renderShop
-$('closeShop').onclick=()=>{
- $('shop').hidden=true;$('menu').hidden=false;shopLabel();roster()
-}
 const terrain=document.createElement('canvas')
 terrain.width=384;terrain.height=216
 function build(){
  c=terrain.getContext('2d')
- let [sky,base,shade,light]=palettes[map]
+ const accents=['#49ffeb','#ffae40','#e8faff','#a7e260','#ff9eb9','#bd90ff','#64d592']
+ const [sky,base,shade,light]=palettes[map]||[accents[map-3],ink,ink,'#fffbe0']
+ if(map>=3)scenery(c,map-2)
+ else{
  rect(0,0,384,216,base)
  for(let i=0;i<480;i++)rect(Math.random()*384,Math.random()*216,3,1,i%2?shade:light)
- if(equipped)scenery(c,equipped)
+ }
  for(let j=0;j<3;j++){
  let d=j*3
  c.strokeStyle=[map===1?'#18b8da':shade,sky,light][j];c.lineWidth=4;c.strokeRect(d,d,384-d*2,216-d*2)
  }
- blocks=[[[94,65],[94,151],[192,108]],[[106,108],[164,52],[164,164]],[[78,108],[130,61],[130,155],[192,108]]][map].flatMap(([x,y])=>x===192?[[x,y]]:[[x,y],[384-x,y]])
+ // Mirror each layout across the center so both sides have equal routes.
+ blocks=[
+  [[94,65],[94,151],[192,108]],
+  [[106,108],[164,52],[164,164]],
+  [[78,108],[130,61],[130,155],[192,108]],
+  [[88,56],[88,160],[148,108],[192,56],[192,160]],
+  [[72,106],[128,52],[156,152]],
+  [[102,80],[146,142],[192,65]],
+  [[76,112],[140,80],[140,150],[192,112]],
+  [[86,64],[116,154],[192,112]],
+  [[80,146],[114,60],[171,108],[192,170]],
+  [[92,94],[126,164],[164,54],[192,122]]
+ ][map].flatMap(([x,y])=>x===192?[[x,y]]:[[x,y],[384-x,y]])
  for(let [x,y] of blocks){
  rect(x-14,y-9,28,21,shade);rect(x-11,y-12,22,21,light)
- plant(x,y+6)
+ if(map<3)plant(x,y+6)
+ else{
+  rect(x-12,y-10,24,20,sky)
+  const symbols=['▦','◆','☁','✿','☀','★','▲']
+  c.fillStyle=ink;c.textAlign='center';c.font='bold 16px system-ui'
+  c.fillText(symbols[map-3],x,y+6)
+ }
  }
  c=$('field').getContext('2d')
 }
@@ -460,7 +421,7 @@ function playNote(midi,voice,time,length,volume){
 }
 function scheduleMusic(){
  if(!musicOn||!audio||audio.state!=='running'||state!=='running'||delay>0)return
- const [tempo,root,voice,bass,melody]=tracks[equipped?equipped+2:map]
+ const [tempo,root,voice,bass,melody]=tracks[map]
  const step=30/tempo
  if(!bus){
   bus=audio.createGain()
