@@ -25,9 +25,9 @@ label{margin-right:10px}
 h2{margin:29px 0 12px}
 .row+.row{margin-top:15px}
 #level{flex-wrap:wrap}
-#maps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px 10px;margin-bottom:12px;align-items:stretch}
+#maps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 10px;margin-bottom:12px;align-items:stretch}
 @media(max-width:780px){#maps{grid-template-columns:repeat(2,minmax(0,1fr))}}
-#maps button{position:relative;overflow:hidden;padding:0;border:3px solid black;box-shadow:none;background:black center/100% 100% no-repeat;background-origin:border-box;image-rendering:pixelated;appearance:none;aspect-ratio:1.35;width:100%;font-size:clamp(15px,2vw,18px)}
+#maps button{position:relative;overflow:hidden;padding:0;border:3px solid black;box-shadow:none;background:black center/cover no-repeat;background-origin:border-box;image-rendering:pixelated;appearance:none;aspect-ratio:28/15;width:100%;font-size:clamp(15px,2vw,18px)}
 #maps .caption{position:absolute;inset:auto 0 0;padding:0 2px 7px;color:white;line-height:1.15;font-weight:900;paint-order:stroke fill;-webkit-text-stroke:4px black;text-shadow:0 2px 1px black}
 #maps [aria-pressed=true] .caption{color:#ffda51}
 @media(max-width:340px){#maps .caption{font-size:14px}}
@@ -116,6 +116,10 @@ try{
 }catch{} // Storage may be unavailable in private browsing.
 const bindings=['wasd',['ArrowUp','ArrowLeft','ArrowDown','ArrowRight'],'ijkl','tfgh']
 const maps=['Snowy Pine Peaks','Palm Cove Beach','Red Rock Desert','Neon Circuit Board','Autumn Leaf Shower','Cotton Candy Clouds','Savanna Zoo','Miami Sunset','Alien Starfield','Dinosaur Valley']
+const plainMap=maps.length,randomMap=plainMap+1
+maps.push('Plain Arena','Random Map')
+const plainColor='#b6e4db'
+let selectedMap=1
 const palettes=[
  ['#89d7ff','#daefff','#a8d3f6','#f6ffff','#31788a','#194967'],
  ['#6edfff','#ffe294','#ffbd63','#fff2bd','#4bc569','#22845e'],
@@ -160,6 +164,19 @@ function plant(x,y){
  }
 }
 function preview(el,i){
+ if(i===plainMap||i===randomMap){
+  el.width=224;el.height=120
+  const ctx=el.getContext('2d')
+  ctx.fillStyle=i===plainMap?plainColor:'#534dae'
+  ctx.fillRect(0,0,224,120)
+  if(i===randomMap){
+   ctx.textAlign='center'
+   ctx.font='900 68px system-ui'
+   ctx.fillStyle='#ffda51'
+   ctx.fillText('?',112,75)
+  }
+  return
+ }
  if(i>=3){
   el.width=224;el.height=120
   scenery(el.getContext('2d'),i-2)
@@ -254,7 +271,7 @@ choices('mode',['Local multiplayer','Solo vs bots'],0,i=>{
  $('count').querySelectorAll('button').forEach((b,j)=>b.textContent=j+(solo?1:2))
  roster()
 })
-choices('maps',maps,1,i=>map=i)
+choices('maps',maps,1,i=>selectedMap=i)
 function scenery(ctx,id){
  const skies=[['#9fe6ff','#ffe19d'],['#10183c','#164a64'],['#ffcb70','#e86b44'],['#439af5','#c3f5ff'],['#ffe79d','#9ed681'],['#723ab7','#ff7094','#ffb162'],['#23144b','#704ca1'],['#74d2bf','#e8ef9d']]
  ctx.save()
@@ -308,6 +325,12 @@ const terrain=document.createElement('canvas')
 terrain.width=384;terrain.height=216
 function build(){
  c=terrain.getContext('2d')
+ if(map===plainMap){
+  blocks=[]
+  rect(0,0,384,216,plainColor)
+  c=$('field').getContext('2d')
+  return
+ }
  const accents=['#49ffeb','#ffae40','#e8faff','#a7e260','#ff9eb9','#bd90ff','#64d592']
  const [sky,base,shade,light]=palettes[map]||[accents[map-3],ink,ink,'#fffbe0']
  if(map>=3)scenery(c,map-2)
@@ -351,7 +374,8 @@ const tracks=[
  [128,65,'triangle',[0,7,5,0],[0,4,7,null,2,7,11,7,5,null,9,12,7,4,null,0]],
  [108,64,'sine',[0,8,3,10],[7,null,10,14,15,12,null,8,7,3,10,null,5,10,14,17]],
  [116,61,'sine',[0,6,3,9],[0,6,null,13,12,6,18,null,3,15,9,6,null,13,9,3]],
- [132,62,'triangle',[0,3,5,7],[0,0,7,null,3,10,7,3,5,5,12,10,7,null,2,7]]
+ [132,62,'triangle',[0,3,5,7],[0,0,7,null,3,10,7,3,5,5,12,10,7,null,2,7]],
+ [100,65,'sine',[0,5,7,5],[0,null,7,9,12,null,9,5,7,null,11,14,12,9,5,null]]
 ]
 let musicOn=true,bus,nextBeat,beat=0
 function stopMusic(){
@@ -455,6 +479,8 @@ function canTag(from,to){
  return from!==to&&!(hardSolo()&&from.bot&&to.bot)
 }
 function begin(){
+ map=selectedMap===randomMap?Math.floor(Math.random()*plainMap):selectedMap
+ build()
  beat=0
  enableAudio()
  tone(440,.24)
@@ -476,7 +502,7 @@ function start(){
  $('results').hidden=true
  contestants=Array.from({length:amount},(_,id)=>({id,bot:solo&&id>0,tags:0}))
  players=contestants.slice()
- build();begin()
+ begin()
 }
 function finish(winner){
  stopMusic()
