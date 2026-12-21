@@ -136,12 +136,24 @@ const palettes=[
 let c,amount=2,map=1,players,tagged,remaining,delay,lock,slowUntil,state='menu',last,blocks
 const held=new Set()
 function rect(x,y,w,h,color){c.fillStyle=color;c.fillRect(Math.round(x),Math.round(y),w,h)}
-function sprite(rows,x,y,palette){
- rows.forEach((row,j)=>[...row].forEach((v,i)=>{if(v!=='.')rect(x+i,y+j,1,1,palette[v])}))
+function sprite(rows,x,y,palette,size=1){
+ // Adjacent cells share integer edges, even at the apple's 1.5x scale.
+ rows.forEach((row,j)=>{
+  const top=Math.round((y+j)*size),bottom=Math.round((y+j+1)*size)
+  for(let i=0;i<row.length;i++){
+   if(row[i]==='.')continue
+   const left=Math.round((x+i)*size),right=Math.round((x+i+1)*size)
+   rect(left,top,right-left,bottom-top,palette[row[i]])
+  }
+ })
+}
+function highlight(color){
+ const channels=color.slice(1).match(/../g).map(hex=>Math.round(136+parseInt(hex,16)*119/255))
+ return 'rgb('+channels.join(',')+')'
 }
 function runner(id,x,y,step=false,flip=false,size=1){
- c.save();c.translate(Math.round(x),Math.round(y));c.scale(flip?-size:size,size)
- sprite(['...000000...','..01111110..','.0122111110.','.0121111110.','.0110000000.','.0103303300.','.0103303300.','00110000000.','010111111010','000111111000','..00000000..',step?'.0110...0110':'..010..010..',step?'.0000...0000':'..000..000..'],-6,-7,[ink,colors[id],'#ffffff88','white'])
+ c.save();c.translate(Math.round(x),Math.round(y));if(flip)c.scale(-1,1)
+ sprite(['...000000...','..01111110..','.0122111110.','.0121111110.','.0110000000.','.0103303300.','.0103303300.','00110000000.','010111111010','000111111000','..00000000..',step?'.0110...0110':'..010..010..',step?'.0000...0000':'..000..000..'],-6,-7,[ink,colors[id],highlight(colors[id]),'white'],size)
  c.restore()
 }
 function icon(el,id){
