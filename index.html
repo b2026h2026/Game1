@@ -74,19 +74,35 @@ tbody th{text-align:left}
 #results p{margin:5px 0 16px}
 #home{margin-top:16px}
 #powers{text-align:center;min-height:28px;margin-top:10px;white-space:pre-wrap}
-details{margin:0 auto 18px;line-height:1.7}
-summary{cursor:pointer}
-details img,#powers img{vertical-align:middle;image-rendering:pixelated}
+#fruitSettings{margin:20px auto}
+#fruitSettings label{display:flex;align-items:center;justify-content:center;gap:6px;margin:0;cursor:pointer}
+#fruitSettings input{width:19px;height:19px;accent-color:var(--ink);cursor:pointer}
+#fruitOptions{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px auto}
+#fruitOptions label{flex-wrap:wrap;padding:10px 2px;border:2px solid;border-radius:12px;background:var(--paper);font-size:16px}
+#fruitOptions label:has(:checked){background:#ffdf76}
+#fruitOptions small{width:100%;font-weight:600}
+#fruitSettings img,#powers img{vertical-align:middle;image-rendering:pixelated}
+#fruitSettings button{padding:5px 10px}
+@media(max-width:740px){#fruitOptions{grid-template-columns:repeat(2,1fr)}}
 </style>
 <main id="menu">
 <header><canvas></canvas><h1>TAG!</h1><canvas></canvas></header>
 <p id="rules">Arrows show who’s IT. If you’re IT, touch someone to make them IT.<br>
 Run away if you’re being chased. Each round lasts 60 seconds.<br>
 At 0:00, whoever is IT is out. The last player wins!</p>
-<details><summary>Fruit power-ups</summary>
-Run over fruit at 50, 30 and 10 seconds left.<br>
-<span data-fruit="apple"></span> Bigger for 5s · <span data-fruit="banana"></span> 50% faster for 5s<br>
-<span data-fruit="cherries"></span> Invisible while still for 10s · <span data-fruit="watermelon"></span> Protected from tags for 5s</details>
+<section id="fruitSettings">
+<div class="row">
+<label><input id="fruitOn" type="checkbox" checked>Fruit power-ups</label>
+<button id="allFruit">Select all</button>
+</div>
+<div id="fruitOptions">
+<label><input type="checkbox" value="apple" checked><span data-fruit="apple"></span>Apple<small>Bigger for 5s</small></label>
+<label><input type="checkbox" value="banana" checked><span data-fruit="banana"></span>Banana<small>50% faster for 5s</small></label>
+<label><input type="checkbox" value="cherries" checked><span data-fruit="cherries"></span>Cherries<small>Invisible when still for 10s</small></label>
+<label><input type="checkbox" value="watermelon" checked><span data-fruit="watermelon"></span>Watermelon<small>Tag protection for 5s</small></label>
+</div>
+<small id="fruitHint">One selected fruit appears at 50, 30 and 10 seconds left.</small>
+</section>
 <div class="row" id="mode"></div>
 <div class="row" id="level" hidden><label>Difficulty</label></div>
 <div class="row" id="count"><label id="quantity">Players</label></div>
@@ -556,13 +572,37 @@ for(const [type,fruit] of Object.entries(fruits)){
  fruit.icon='<img width="24" height="24" alt="'+type+'" src="'+canvas.toDataURL()+'">'
  document.querySelector('[data-fruit="'+type+'"]').outerHTML=fruit.icon
 }
+const fruitChoices=[...$('fruitOptions').querySelectorAll('input')]
+function selectedFruits(){
+ return $('fruitOn').checked?fruitChoices.filter(input=>input.checked).map(input=>input.value):[]
+}
+function updateFruitMenu(){
+ const enabled=$('fruitOn').checked
+ $('fruitOptions').hidden=!enabled
+ $('fruitHint').hidden=!enabled
+}
+$('fruitOn').onchange=()=>{
+ if(!fruitChoices.some(input=>input.checked))fruitChoices.forEach(input=>input.checked=true)
+ updateFruitMenu()
+}
+$('fruitOptions').onchange=()=>{
+ if(!selectedFruits().length)$('fruitOn').checked=false
+ updateFruitMenu()
+}
+$('allFruit').onclick=()=>{
+ $('fruitOn').checked=true
+ fruitChoices.forEach(input=>input.checked=true)
+ updateFruitMenu()
+}
+updateFruitMenu()
 const drops=[]
 // Expirations are on the round clock so pausing freezes every effect.
 const active=(p,type)=>remaining>p.until[type]
 const invisible=p=>active(p,'cherries')&&!p.moving
 const sizeOf=p=>active(p,'apple')?1.5:1
 function spawnFruit(){
- const types=Object.keys(fruits)
+ const types=selectedFruits()
+ if(!types.length)return
  const type=types[Math.floor(Math.random()*types.length)]
  const spots=[]
  for(let x=32;x<=352;x+=16)for(let y=36;y<=180;y+=16){
