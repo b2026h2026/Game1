@@ -36,7 +36,14 @@ kbd{background:var(--paper);border:2px solid;border-radius:5px;padding:4px;box-s
 .primary{background:var(--red);font-size:21px;font-weight:900;width:min(330px,85%);padding:14px}
 #play{position:relative;width:min(96vw,144vh,1152px)}
 #hud{justify-content:space-between;margin-bottom:14px;font-size:20px}
-#game{overflow:hidden}
+#game{overflow:hidden;position:relative}
+#rules{font-size:clamp(16px,2vw,20px);line-height:1.5}
+#ready{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--ink);color:white;text-align:center;border-radius:16px;padding:.55em 1em;font-size:clamp(16px,min(4vw,6vh),48px);font-weight:900;white-space:nowrap;line-height:1.15}
+#number{display:block;color:#ffda51;font-size:2em;font-variant-numeric:tabular-nums}
+#timer{font-variant-numeric:tabular-nums}
+#timer.urgent{color:#b22016}
+#hud{flex-wrap:wrap}
+#hud button{padding:7px 12px}
 #overlay{position:absolute;inset:0;background:#24213d66;display:grid;place-items:center;border-radius:15px}
 .panel{padding:26px;width:min(410px,95%);text-align:center}
 h3{font-size:34px;margin:0}
@@ -46,7 +53,7 @@ h3{font-size:34px;margin:0}
 </style>
 <main id="menu">
 <header><canvas></canvas><h1>TAG!</h1><canvas></canvas></header>
-<p>Pass the arrows by touch. Whoever has them at 0:00 is out!</p>
+<p id="rules">Arrows above you? You’re IT! Touch another player to tag them.<br>Each round lasts 60 seconds. Whoever is IT at 0:00 is out.<br>Last player standing wins!</p>
 <div class="row" id="mode"></div>
 <div class="row" id="level" hidden><label>Difficulty</label></div>
 <div class="row" id="count"><label id="quantity">Players</label></div>
@@ -56,8 +63,9 @@ h3{font-size:34px;margin:0}
 <button class="primary" id="start">Start game ▶</button>
 </main>
 <section hidden id="play">
-<div class="row" id="hud"><span id="round"></span><strong id="timer"></strong><span id="it"></span><button id="pause">Pause</button></div>
-<div id="game"><canvas width="384" height="216" id="field"></canvas></div>
+<div class="row" id="hud"><span id="round"></span><strong id="timer"></strong><span id="it"></span><button id="sound" aria-pressed="true">Sound on</button><button id="pause">Pause</button></div>
+<div id="game"><canvas width="384" height="216" id="field"></canvas>
+<div id="ready" hidden><span id="who"></span><strong id="number"></strong></div></div>
 <div id="overlay" hidden><div class="panel"><h3 id="title"></h3><p id="info"></p><button class="primary" id="next"></button><br><button id="back">Main menu</button></div></div>
 </section>
 <script>
@@ -175,11 +183,41 @@ function build(){
  }
  c=$('field').getContext('2d')
 }
+let audio,soundOn=true
+function enableAudio(){
+ if(!soundOn||!window.AudioContext)return
+ try{
+  if(!audio)audio=new AudioContext()
+  if(audio.state==='suspended')audio.resume().catch(()=>{})
+ }catch{audio=null}
+}
+function tone(hz,duration,endHz=hz,offset=0){
+ if(!soundOn||!audio)return
+ const start=audio.currentTime+offset
+ const osc=audio.createOscillator(),gain=audio.createGain()
+ osc.frequency.setValueAtTime(hz,start)
+ osc.frequency.exponentialRampToValueAtTime(endHz,start+duration)
+ gain.gain.setValueAtTime(0,start)
+ gain.gain.linearRampToValueAtTime(.16,start+.006)
+ gain.gain.exponentialRampToValueAtTime(.0001,start+duration)
+ osc.connect(gain).connect(audio.destination)
+ osc.start(start)
+ osc.stop(start+duration)
+}
+$('sound').onclick=()=>{
+ soundOn=!soundOn
+ $('sound').setAttribute('aria-pressed',soundOn)
+ $('sound').textContent=soundOn?'Sound on':'Sound off'
+ if(soundOn){enableAudio();tone(740,.13)}
+}
 function begin(){
+ enableAudio()
+ tone(440,.24)
  players.forEach((p,i)=>Object.assign(p,{x:i%2?340:44,y:(i===1||i===2)?178:38,think:0,moving:false,flip:i%2}))
  tagged=players[Math.floor(Math.random()*players.length)]
  remaining=60;delay=3;lock=0;state='running';held.clear()
  $('overlay').hidden=true;$('round').textContent=maps[map]+' · Round '+(amount-players.length+1)
+ $('who').textContent=solo&&!tagged.bot?'You’re IT!':nameOf(tagged)+' is IT!'
  last=performance.now();draw()
 }
 function start(){
@@ -242,8 +280,20 @@ function steer(p,dt){
  return [p.dx,p.dy]
 }
 function tick(dt){
- if(delay>0){delay=Math.max(0,delay-dt);return}
+ if(delay>0){
+  const before=Math.ceil(delay)
+  delay=Math.max(0,delay-dt)
+  if(!delay)tone(1046,.45)
+  else if(Math.ceil(delay)!==before)tone(before===3?554:659,.24)
+  return
+ }
+ const previous=Math.ceil(remaining)
  remaining=Math.max(0,remaining-dt);lock-=dt
+ const seconds=Math.ceil(remaining)
+ if(seconds!==previous&&seconds<=10){
+  if(seconds===0)tone(440,.55,110)
+  else tone(seconds<=3?990:740,.14)
+ }
  if(!remaining){
  draw();state='over';players=players.filter(p=>p!==tagged)
  let win=players.length===1
@@ -262,6 +312,7 @@ function tick(dt){
  move(p,'x',dx*speed);move(p,'y',dy*speed)
  }
  for(let p of players)if(p!==tagged&&lock<=0&&Math.abs(p.x-tagged.x)<=12&&Math.abs(p.y-tagged.y)<=13){
+ tone(320,.12,780);tone(880,.17,1250,.08)
  tagged=p;players.forEach(q=>q.think=0);lock=1;break
  }
 }
@@ -280,18 +331,9 @@ function draw(){
  for(let j=0;j<2;j++)sprite(['000...000','0100.0010','001000100','.0011100.','..00100..','...000...'],x-4,top+j*6,[ink,lock>0?'white':'#ff4934'])
  }
  }
- if(delay>0){
- rect(122,79,140,58,ink)
- c.textAlign='center'
- c.fillStyle='white'
- c.font='bold 8px monospace'
- c.fillText('RANDOM PICK',192,90)
- c.fillStyle='#ffda51'
- c.font='900 13px system-ui'
- c.fillText(nameOf(tagged).toUpperCase()+' IS IT!',192,106)
- c.font='900 24px system-ui'
- c.fillText(Math.ceil(delay),192,130)
- }
+ $('timer').classList.toggle('urgent',remaining<=10)
+ $('ready').hidden=delay<=0
+ if(delay>0)$('number').textContent=Math.ceil(delay)
 }
 function frame(now){
  if(state==='running'){
