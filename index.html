@@ -32,6 +32,9 @@ h2{margin:29px 0 12px}
 #keys{margin:25px 0 20px;flex-wrap:wrap}
 .key{display:flex;align-items:center;gap:6px;font:bold 17px system-ui}
 .key canvas{width:38px}
+.key{flex-wrap:wrap;width:176px;justify-content:center}
+.key select{width:90%;font:700 16px system-ui;color:var(--ink);background:var(--paper);border:2px solid;border-radius:8px;padding:5px;cursor:pointer}
+#keys{margin-top:10px}
 kbd{background:var(--paper);border:2px solid;border-radius:5px;padding:4px;box-shadow:0 2px}
 .primary{background:var(--red);font-size:21px;font-weight:900;width:min(330px,85%);padding:14px}
 #play{position:relative;width:min(96vw,144vh,1152px)}
@@ -67,7 +70,7 @@ h3{font-size:34px;margin:0}
 <div class="row" id="count"><label id="quantity">Players</label></div>
 <h2>Pick a map</h2>
 <div id="maps"></div>
-<div id="keys"></div>
+<h2>Choose colors</h2>Picking a color already in use swaps colors.<div id="keys"></div>
 <button class="primary" id="start">Start game ▶</button>
 <div style="margin-top:18px"><button id="testSound">♪ Test sound</button></div>
 </main>
@@ -82,14 +85,15 @@ h3{font-size:34px;margin:0}
 <script>
 'use strict'
 const $=id=>document.getElementById(id), ink='#24213d'
-const colors=['#ff524b','#4485ff','#34cb85','#be66ff']
+const palette={Red:'#ff524b',Blue:'#4485ff',Green:'#34cb85',Purple:'#be66ff',Yellow:'#ffdc32',Pink:'#ff70b4',Orange:'#ff902d',Cyan:'#26e0ef'}
+const colors=Object.values(palette).slice(0,4)
 const bindings=['wasd',['ArrowUp','ArrowLeft','ArrowDown','ArrowRight'],'ijkl','tfgh']
 const maps=['Winter','Beach','Desert']
 const palettes=[
  ['#89d7ff','#daefff','#a8d3f6','#f6ffff','#31788a','#194967'],
  ['#6edfff','#ffe294','#ffbd63','#fff2bd','#4bc569','#22845e'],
  ['#ffae75','#ffbf72','#ec904e','#ffdd88','#85ba55','#43825b']]
-let c,amount=2,map=1,players,tagged,remaining,delay,lock,state='menu',last,blocks
+let c,amount=2,map=1,players,tagged,remaining,delay,lock,slowUntil,state='menu',last,blocks
 const held=new Set()
 function rect(x,y,w,h,color){c.fillStyle=color;c.fillRect(Math.round(x),Math.round(y),w,h)}
 function sprite(rows,x,y,palette){
@@ -163,6 +167,18 @@ function roster(){
  let el=document.createElement('div');el.className='key'
  el.innerHTML='<canvas></canvas>P'+(j+1)+' <kbd>'+['W A S D','↑ ← ↓ →','I J K L','T F G H'][j]+'</kbd>'
  if(solo&&j)el.innerHTML='<canvas></canvas>Bot '+j
+ const picker=document.createElement('select')
+ picker.setAttribute('aria-label',nameOf({id:j})+' color')
+ for(const [name,value] of Object.entries(palette))picker.add(new Option(name,value))
+ picker.value=colors[j]
+ picker.onchange=()=>{
+  const other=colors.indexOf(picker.value)
+  if(other>=0)colors[other]=colors[j]
+  colors[j]=picker.value
+  roster()
+  $('keys').children[j].querySelector('select').focus()
+ }
+ el.append(picker)
  icon(el.firstChild,j);$('keys').append(el)
  }
 }
@@ -260,7 +276,7 @@ function begin(){
   $('names').append(p.label)
  }
  tagged=players[Math.floor(Math.random()*players.length)]
- remaining=60;delay=3;lock=0;state='running';held.clear()
+ remaining=60;delay=3;lock=0;slowUntil=60;state='running';held.clear()
  $('overlay').hidden=true;$('round').textContent=maps[map]+' · Round '+(amount-players.length+1)
  $('who').textContent=solo&&!tagged.bot?'You’re IT!':nameOf(tagged)+' is IT!'
  last=performance.now();draw()
@@ -351,20 +367,22 @@ function tick(dt){
  for(let p of players){
  let [u,l,d,r]=bindings[p.id],dx=held.has(r)-held.has(l),dy=held.has(d)-held.has(u)
  if(p.bot)[dx,dy]=steer(p,dt)
- let speed=(p.bot?[.68,.86,1][difficulty]:1)*dt*(p===tagged?89:80)/(Math.hypot(dx,dy)||1)
+ // The round clock counts down. Only the current tagger gets the penalty.
+ const slowedTime=p===tagged?Math.min(dt,Math.max(0,remaining+dt-slowUntil)):0
+ let speed=(p.bot?[.68,.86,1][difficulty]:1)*(dt-.25*slowedTime)*(p===tagged?89:80)/(Math.hypot(dx,dy)||1)
  if(dx)p.flip=dx<0
  p.moving=dx||dy
  move(p,'x',dx*speed);move(p,'y',dy*speed)
  }
  for(let p of players)if(p!==tagged&&lock<=0&&Math.abs(p.x-tagged.x)<=12&&Math.abs(p.y-tagged.y)<=13){
  tone(320,.12,780);tone(880,.17,1250,.08)
- tagged=p;players.forEach(q=>q.think=0);lock=1;break
+ tagged=p;slowUntil=remaining-2;players.forEach(q=>q.think=0);lock=1;break
  }
 }
 function draw(){
  c.drawImage(terrain,0,0)
  $('timer').textContent=Math.ceil(remaining)===60?'1:00':'0:'+String(Math.ceil(remaining)).padStart(2,'0')
- $('it').textContent=nameOf(tagged)+' is IT!'
+ $('it').textContent=nameOf(tagged)+' is IT!'+(remaining>slowUntil?' (−25% speed)':'')
  for(let p of players){
  let {x,y,id}=p
  rect(x-6,y+5,12,3,'#24213d40')
