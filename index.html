@@ -72,12 +72,22 @@ tbody th{text-align:left}
 .balance{background:#ffdf76;border-radius:12px;padding:2px 9px;font-size:15px}
 #results p{margin:5px 0 16px}
 #home{margin-top:16px}
+#shop{width:min(920px,95vw);text-align:center;padding:24px 0}
+#catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:18px;margin:22px 0}
+#catalog button{padding:0 0 12px;overflow:hidden;font-size:19px}
+#catalog canvas{margin-bottom:8px;border-bottom:3px solid}
+#catalog small{display:block;margin-top:4px}
+#catalog button:disabled{cursor:default;transform:none}
+#catalog button:disabled[aria-pressed=false] small{color:#72584e}
+#buyer,#funds{font:inherit;padding:8px;border-radius:10px;color:var(--ink);background:var(--paper)}
+#funds{background:#ffda51}
 </style>
 <main id="menu">
 <header><canvas></canvas><h1>TAG!</h1><canvas></canvas></header>
 <p id="rules">Arrows show who’s IT. If you’re IT, touch someone to make them IT.<br>
 Run away if you’re being chased. Each round lasts 60 seconds.<br>
 At 0:00, whoever is IT is out. The last player wins!</p>
+<button id="shopButton" style="margin-bottom:20px"></button>
 <div class="row" id="mode"></div>
 <div class="row" id="level" hidden><label>Difficulty</label></div>
 <div class="row" id="count"><label id="quantity">Players</label></div>
@@ -95,6 +105,13 @@ At 0:00, whoever is IT is out. The last player wins!</p>
 <div id="names"></div>
 <div id="ready" hidden><span id="who"></span><strong id="number"></strong></div></div>
 <div id="overlay" hidden><div class="panel"><h3 id="title"></h3><p id="info"></p><button class="primary" id="next"></button><br><button id="back">Main menu</button></div></div>
+</section>
+<section id="shop" hidden>
+<h3>Background shop</h3>
+<p id="notice" role="status"></p>
+<select id="buyer" aria-label="Pay with player coins"></select> <span id="funds"></span>
+<div id="catalog"></div>
+<button id="closeShop">Back to menu</button>
 </section>
 <section id="results" class="panel" hidden>
 <h2>Game over</h2>
@@ -249,6 +266,122 @@ choices('mode',['Local multiplayer','Solo vs bots'],0,i=>{
  roster()
 })
 choices('maps',maps,1,i=>map=i)
+const themes=['Original','Tech','Fall Leaves','Sky','Zoo','Miami Sunset','Alien','Dinosaurs']
+let owned=[0],equipped=0
+const walletKey='tagWallet'
+function saveWallet(){
+ try{
+  localStorage.setItem(walletKey,JSON.stringify({balances,owned,equipped}))
+  return true
+ }catch{return false}
+}
+function loadWallet(){
+ try{
+  const data=JSON.parse(localStorage.getItem(walletKey))
+  if(!data||!Array.isArray(data.balances)||data.balances.length!==4||
+    !data.balances.every(n=>Number.isSafeInteger(n)&&n>=0)||
+    !Array.isArray(data.owned)||!data.owned.includes(0)||
+    !data.owned.every(n=>Number.isInteger(n)&&n>=0&&n<themes.length)||
+    !data.owned.includes(data.equipped))return
+  balances.splice(0,4,...data.balances)
+  owned=data.owned
+  equipped=data.equipped
+ }catch{}
+}
+loadWallet();roster()
+function scenery(ctx,id){
+ const skies=[['#9fe6ff','#ffe19d'],['#10183c','#164a64'],['#ffcb70','#e86b44'],['#439af5','#c3f5ff'],['#ffe79d','#9ed681'],['#723ab7','#ff7094','#ffb162'],['#23144b','#704ca1'],['#74d2bf','#e8ef9d']]
+ ctx.save()
+ ctx.scale(ctx.canvas.width/192,ctx.canvas.height/108)
+ const gradient=ctx.createLinearGradient(0,0,0,108)
+ skies[id].forEach((color,i,list)=>gradient.addColorStop(i/(list.length-1),color))
+ const box=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h)}
+ const disk=(x,y,r,color)=>{ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill()}
+ function stamp(x,y,rows,colors,size=2){
+  rows.forEach((row,j)=>[...row].forEach((v,i)=>{if(v!=='.')box(x+i*size,y+j*size,size,size,colors[v])}))
+ }
+ box(0,0,192,108,gradient)
+ if(id===1){
+  for(let i=0;i<12;i++){
+   const y=5+i*9,x=12+i*43%156,t=i%2?'#41d8c2':'#549be0'
+   box(i%2?0:x,y,i%2?x:192-x,1,t);box(x,y,1,7,t);disk(x,y+7,2,t)
+  }
+  box(78,36,36,36,'#2d8baf');box(81,39,30,30,'#142d52')
+  for(let i=0;i<6;i++){box(83+i*5,31,2,6,'#83fff3');box(83+i*5,71,2,6,'#83fff3')}
+ }else if(id===2){
+  for(let i=0;i<22;i++)stamp(i*53%190-5,i*31%100,['...0...','.0.0.0.','.00000.','0000000','.00000.','...1...'],[['#ba3931','#843c32'],['#ffec89','#aa5739'],['#f38322','#ae3d27']][i%3])
+ }else if(id===6){
+  for(let i=0;i<85;i++)box(i*43%192,i*i%107,1,1,'white')
+  disk(145,30,20,'#bc78ea');box(115,30,60,3,'#ffbeaa')
+  for(let x of [18,88,143])stamp(x,42+x%38,['..00000..','.0011100.','002111200','001212100','.0000000.','..0...0..'],['#70eeb0','#b6ffca',ink],3)
+ }else{
+  if(id===5){
+   disk(96,49,32,'#ffdf79')
+   for(let i=0;i<6;i++)box(63,49+i*6,66,1+i*.5,'#ff8888')
+   box(0,79,192,29,'#5c5099')
+   for(let i=0;i<30;i++)box(i*47%181,81+i*7%27,12,1,'#e692be')
+   for(let x of [15,42,153])stamp(x,22+x%20,['.00..0..00.','..0000000..','00000000000','0..00000..0','..00.0.00..','.....0.....','.....0.....','.....0.....','.....0.....','.....0.....','.....0.....','.....0.....'],['#382454'],4)
+  }else{
+   for(let i=0;i<8;i++){
+    let x=i*67%191-12,y=i*37%(id===3?90:42)+7
+    box(x,y,35,6,'#ffffffbb');box(x+8,y-6,17,6,'#ffffffbb')
+   }
+   if(id!==3)box(0,76,192,32,id===0?'#ffdb87':'#71bb69')
+   if(id===0)box(0,54,192,22,'#32c8d9')
+   if(id===4||id===7){
+    for(let x of [10,55,134,176]){box(x,45,5,38,'#965b3d');disk(x,41,14,'#399460')}
+    for(let x of [26,105])stamp(x,35+x%15,id===4?
+     ['.......0.0.','.......0000','.......0200','.......000.','.......10..','.......00..','.......01..','.00010000..','010001000..','00100010...','0.0..0.0...','0.0..0.0...','2.2..2.2...']:
+     ['.......0000','.......0020','.......0000','.......00..','...1.1.00..','..0000000..','..000000...','00000000...','...0..0....','...00.00...'],id===4?['#ffc344','#a6572c',ink]:['#267c6e','#f3774b',ink],4)
+   }
+  }
+ }
+ ctx.restore()
+}
+function renderShop(){
+ const buyer=Number($('buyer').value)
+ $('funds').textContent=coinText(balances[buyer])
+ $('catalog').replaceChildren()
+ themes.forEach((name,id)=>{
+  const cost=id*50,unlocked=owned.includes(id)
+  const b=document.createElement('button')
+  const image=document.createElement('canvas')
+  image.width=384;image.height=216
+  scenery(image.getContext('2d'),id)
+  const action=document.createElement('small')
+  b.disabled=id===equipped||(!unlocked&&balances[buyer]<cost)
+  b.setAttribute('aria-pressed',id===equipped)
+  action.textContent=id===equipped?'Equipped':unlocked?'Equip':(b.disabled?'':'Buy · ')+coinText(cost)
+  b.append(image,name,action)
+  b.onclick=()=>{
+   loadWallet()
+   const buying=!owned.includes(id)
+   if(buying){
+    if(balances[buyer]<cost){renderShop();return}
+    balances[buyer]-=cost
+    owned.push(id)
+   }
+   equipped=id
+   const saved=saveWallet()
+   $('notice').textContent=name+' equipped.'+(buying?' Spent '+coinText(cost)+'.':'')+(saved?'':' Changes only last this session.')
+   renderShop()
+  }
+  $('catalog').append(b)
+ })
+}
+function shopLabel(){$('shopButton').textContent='Background shop · '+themes[equipped]}
+shopLabel()
+$('shopButton').onclick=()=>{
+ loadWallet()
+ $('buyer').replaceChildren()
+ for(let i=0;i<(solo?1:amount);i++)$('buyer').add(new Option('Player '+(i+1),i))
+ $('notice').textContent='Buy once to unlock for everyone on this browser.'
+ $('menu').hidden=true;$('shop').hidden=false;renderShop()
+}
+$('buyer').onchange=renderShop
+$('closeShop').onclick=()=>{
+ $('shop').hidden=true;$('menu').hidden=false;shopLabel();roster()
+}
 const terrain=document.createElement('canvas')
 terrain.width=384;terrain.height=216
 function build(){
@@ -256,6 +389,7 @@ function build(){
  let [sky,base,shade,light]=palettes[map]
  rect(0,0,384,216,base)
  for(let i=0;i<480;i++)rect(Math.random()*384,Math.random()*216,3,1,i%2?shade:light)
+ if(equipped)scenery(c,equipped)
  for(let j=0;j<3;j++){
  let d=j*3
  c.strokeStyle=[map===1?'#18b8da':shade,sky,light][j];c.lineWidth=4;c.strokeRect(d,d,384-d*2,216-d*2)
@@ -356,8 +490,9 @@ function finish(winner){
  $('results').hidden=false
  const earned=winner?Math.max(1,10-winner.tags):0
  if(winner){
+  loadWallet()
   balances[winner.id]+=earned
-  try{localStorage.setItem('tagCoins',JSON.stringify(balances))}catch{}
+  saveWallet()
  }
  $('outcome').textContent=solo?(winner?'You win!':'You lost!'):nameOf(winner)+' wins!'
  $('reward').textContent='+'+coinText(earned)
