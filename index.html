@@ -83,6 +83,7 @@ tbody th{text-align:left}
 #funds{background:#ffda51}
 </style>
 <main id="menu">
+<p id="bonus" role="status" hidden></p>
 <header><canvas></canvas><h1>TAG!</h1><canvas></canvas></header>
 <p id="rules">Arrows show who’s IT. If you’re IT, touch someone to make them IT.<br>
 Run away if you’re being chased. Each round lasts 60 seconds.<br>
@@ -100,7 +101,7 @@ At 0:00, whoever is IT is out. The last player wins!</p>
 </main>
 <div id="audioWarning" role="status" hidden style="position:fixed;bottom:8px;z-index:5;background:#fffdf3;padding:10px">Audio unavailable. Allow sound in your browser and try again.</div>
 <section hidden id="play">
-<div class="row" id="hud"><span id="round"></span><strong id="timer"></strong><span id="it"></span><button id="sound" aria-pressed="true">Sound on</button><button id="pause">Pause</button></div>
+<div class="row" id="hud"><span id="round"></span><strong id="timer"></strong><span id="it"></span><button id="sound" aria-pressed="true">Effects on</button><button id="music" aria-pressed="true">Music on</button><button id="pause">Pause</button></div>
 <div id="game"><canvas width="384" height="216" id="field"></canvas>
 <div id="names"></div>
 <div id="ready" hidden><span id="who"></span><strong id="number"></strong></div></div>
@@ -246,6 +247,7 @@ function roster(){
  refreshColors()
 }
 function refreshColors(){
+ const previousContext=c
  document.querySelectorAll('header canvas').forEach(icon)
  document.querySelectorAll('.key').forEach((el,id)=>{
   icon(el.firstChild,id)
@@ -254,6 +256,7 @@ function refreshColors(){
    button.setAttribute('aria-pressed',button.dataset.color===colors[id])
   })
  })
+ c=previousContext
 }
 choices('count',[2,3,4],0,i=>{amount=i+2;roster()})
 choices('level',['Easy','Medium','Hard'],1,i=>{difficulty=i;$('hardNote').hidden=!hardSolo()})
@@ -267,11 +270,11 @@ choices('mode',['Local multiplayer','Solo vs bots'],0,i=>{
 })
 choices('maps',maps,1,i=>map=i)
 const themes=['Classic Map','Neon Circuit Board','Autumn Leaf Shower','Cotton Candy Clouds','Savanna Zoo','Miami Sunset','Alien Starfield','Dinosaur Valley']
-let owned=[0],equipped=0
+let owned=[0],equipped=0,bonusClaimed=false
 const walletKey='tagWallet'
 function saveWallet(){
  try{
-  localStorage.setItem(walletKey,JSON.stringify({balances,owned,equipped}))
+  localStorage.setItem(walletKey,JSON.stringify({balances,owned,equipped,bonusClaimed}))
   return true
  }catch{return false}
 }
@@ -286,9 +289,36 @@ function loadWallet(){
   balances.splice(0,4,...data.balances)
   owned=data.owned
   equipped=data.equipped
+  bonusClaimed=data.bonusClaimed===true
  }catch{}
 }
 loadWallet();roster()
+async function claimBonus(){
+ if(!location.hash.startsWith('#claim='))return
+ const token=location.hash.slice(7)
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))
+ const key=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
+ if(key!=='bc433fdcf7418f029cfa7b83ae87fd235a3c249497be17b091c8e376fee0639c')return
+ loadWallet()
+ const message=$('bonus')
+ message.hidden=false
+ if(bonusClaimed)message.textContent='Player 1 already claimed this bonus.'
+ else{
+  balances[0]+=5000
+  bonusClaimed=true
+  if(!saveWallet()){
+   balances[0]-=5000
+   bonusClaimed=false
+   message.textContent='Enable browser storage to save your bonus.'
+   return
+  }
+  message.textContent='Player 1 received 5,000 coins! Balance: '+balances[0]
+  roster()
+ }
+ history.replaceState(null,'',location.pathname+location.search)
+}
+claimBonus()
+window.addEventListener('hashchange',claimBonus)
 function scenery(ctx,id){
  const skies=[['#9fe6ff','#ffe19d'],['#10183c','#164a64'],['#ffcb70','#e86b44'],['#439af5','#c3f5ff'],['#ffe79d','#9ed681'],['#723ab7','#ff7094','#ffb162'],['#23144b','#704ca1'],['#74d2bf','#e8ef9d']]
  ctx.save()
@@ -401,12 +431,67 @@ function build(){
  }
  c=$('field').getContext('2d')
 }
+// Tempo, tonic, lead voice, bass progression and melody in semitones.
+const tracks=[
+ [102,74,'sine',[0,9,5,7],[12,7,4,7,9,12,16,null,14,9,5,9,7,null,2,7]],
+ [112,67,'triangle',[0,5,7,5],[4,null,7,9,null,12,9,7,2,7,null,11,9,5,null,4]],
+ [124,62,'triangle',[0,1,0,7],[0,1,4,7,8,null,7,4,1,0,null,7,5,4,1,null]],
+ [142,60,'square',[0,0,8,10],[0,12,7,3,0,7,10,12,8,15,12,8,10,17,10,7]],
+ [98,69,'triangle',[0,5,9,7],[12,11,9,7,5,null,9,12,16,12,9,null,11,7,2,null]],
+ [86,72,'sine',[0,4,5,7],[4,7,11,null,16,null,14,11,9,12,null,16,14,7,null,2]],
+ [128,65,'triangle',[0,7,5,0],[0,4,7,null,2,7,11,7,5,null,9,12,7,4,null,0]],
+ [108,64,'sine',[0,8,3,10],[7,null,10,14,15,12,null,8,7,3,10,null,5,10,14,17]],
+ [116,61,'sine',[0,6,3,9],[0,6,null,13,12,6,18,null,3,15,9,6,null,13,9,3]],
+ [132,62,'triangle',[0,3,5,7],[0,0,7,null,3,10,7,3,5,5,12,10,7,null,2,7]]
+]
+let musicOn=true,bus,nextBeat,beat=0
+function stopMusic(){
+ if(bus){bus.disconnect();bus=null}
+}
+function playNote(midi,voice,time,length,volume){
+ const note=audio.createOscillator(),env=audio.createGain()
+ note.type=voice
+ note.frequency.value=440*2**((midi-69)/12)
+ env.gain.setValueAtTime(0,time)
+ env.gain.linearRampToValueAtTime(volume,time+.015)
+ env.gain.exponentialRampToValueAtTime(.0001,time+length)
+ note.connect(env).connect(bus)
+ note.start(time);note.stop(time+length)
+}
+function scheduleMusic(){
+ if(!musicOn||!audio||audio.state!=='running'||state!=='running'||delay>0)return
+ const [tempo,root,voice,bass,melody]=tracks[equipped?equipped+2:map]
+ const step=30/tempo
+ if(!bus){
+  bus=audio.createGain()
+  bus.connect(audio.destination)
+  nextBeat=audio.currentTime+.04
+ }
+ nextBeat=Math.max(nextBeat,audio.currentTime)
+ while(nextBeat<audio.currentTime+.15){
+  const i=beat%16,chord=bass[Math.floor(i/4)]
+  if(i%2===0)playNote(root-24+chord+(i%4?7:0),'triangle',nextBeat,step*2,.095)
+  if(i%4===1)playNote(root-12+chord+7,'sine',nextBeat,step*3,.045)
+  if(melody[i]!==null)playNote(root+melody[i]+(beat>=16&&i>=12?-12:0),voice,nextBeat,step*1.6,voice==='square'?.032:.083)
+  beat=(beat+1)%32
+  nextBeat+=step
+ }
+}
+$('music').onclick=()=>{
+ musicOn=!musicOn
+ $('music').textContent=musicOn?'Music on':'Music off'
+ $('music').setAttribute('aria-pressed',musicOn)
+ if(musicOn)enableAudio()
+ else stopMusic()
+ audioStatus()
+}
+
 let audio,soundOn=true
 function audioStatus(){
- $('audioWarning').hidden=!soundOn||audio?.state==='running'
+ $('audioWarning').hidden=(!soundOn&&!musicOn)||audio?.state==='running'
 }
 function enableAudio(){
- if(!soundOn)return
+ if(!soundOn&&!musicOn)return
  try{
   const Context=window.AudioContext||window.webkitAudioContext
   if(!audio||audio.state==='closed'){
@@ -425,7 +510,7 @@ function enableAudio(){
 function previewSound(){
  soundOn=true
  $('sound').setAttribute('aria-pressed','true')
- $('sound').textContent='Sound on'
+ $('sound').textContent='Effects on'
  enableAudio()
  tone(523,.23)
  tone(784,.35,784,.24)
@@ -452,7 +537,7 @@ function tone(hz,duration,endHz=hz,offset=0){
 $('sound').onclick=()=>{
  soundOn=!soundOn
  $('sound').setAttribute('aria-pressed',soundOn)
- $('sound').textContent=soundOn?'Sound on':'Sound off'
+ $('sound').textContent=soundOn?'Effects on':'Effects off'
  if(soundOn)previewSound()
  else audioStatus()
 }
@@ -461,6 +546,7 @@ function canTag(from,to){
  return from!==to&&!(hardSolo()&&from.bot&&to.bot)
 }
 function begin(){
+ beat=0
  enableAudio()
  tone(440,.24)
  players.forEach((p,i)=>Object.assign(p,{x:i%2?340:44,y:(i===1||i===2)?178:38,think:0,moving:false,flip:i%2}))
@@ -485,6 +571,7 @@ function start(){
 }
 function coinText(n){return n+(n===1?' coin':' coins')}
 function finish(winner){
+ stopMusic()
  state='finished'
  $('play').hidden=true
  $('results').hidden=false
@@ -516,6 +603,7 @@ $('home').onclick=()=>{
  roster()
 }
 function dialog(title,info,button,action){
+ stopMusic()
  $('title').textContent=title;$('info').textContent=info;$('next').textContent=button;$('next').onclick=action
  $('overlay').hidden=false;held.clear();$('next').focus()
 }
@@ -631,7 +719,7 @@ function frame(now){
  if(state==='running'){
  let dt=Math.max(0,(now-last)/1000);last=now
  while(dt>0&&state==='running'){let step=Math.min(dt,1/120);tick(step);dt-=step}
- if(state==='running')draw()
+ if(state==='running'){scheduleMusic();draw()}
  }
  requestAnimationFrame(frame)
 }
