@@ -73,12 +73,19 @@ th,td{padding:10px 3px;border-bottom:2px solid #ded8c6}
 tbody th{text-align:left}
 #results p{margin:5px 0 16px}
 #home{margin-top:16px}
+#powers{text-align:center;min-height:28px;margin-top:10px;white-space:pre-wrap}
+details{margin:0 auto 18px;line-height:1.7}
+summary{cursor:pointer}
 </style>
 <main id="menu">
 <header><canvas></canvas><h1>TAG!</h1><canvas></canvas></header>
 <p id="rules">Arrows show who’s IT. If you’re IT, touch someone to make them IT.<br>
 Run away if you’re being chased. Each round lasts 60 seconds.<br>
 At 0:00, whoever is IT is out. The last player wins!</p>
+<details><summary>Fruit power-ups</summary>
+Run over fruit at 50, 30 and 10 seconds left.<br>
+🍎 Bigger for 5s · 🍌 50% faster for 5s<br>
+🍒 Invisible while still for 10s · 🍉 Protected from tags for 5s</details>
 <div class="row" id="mode"></div>
 <div class="row" id="level" hidden><label>Difficulty</label></div>
 <div class="row" id="count"><label id="quantity">Players</label></div>
@@ -95,6 +102,7 @@ At 0:00, whoever is IT is out. The last player wins!</p>
 <div id="game"><canvas width="384" height="216" id="field"></canvas>
 <div id="names"></div>
 <div id="ready" hidden><span id="who"></span><strong id="number"></strong></div></div>
+<div id="powers"></div>
 <div id="overlay" hidden><div class="panel"><h3 id="title"></h3><p id="info"></p><button class="primary" id="next"></button><br><button id="back">Main menu</button></div></div>
 </section>
 <section id="results" class="panel" hidden>
@@ -130,8 +138,8 @@ function rect(x,y,w,h,color){c.fillStyle=color;c.fillRect(Math.round(x),Math.rou
 function sprite(rows,x,y,palette){
  rows.forEach((row,j)=>[...row].forEach((v,i)=>{if(v!=='.')rect(x+i,y+j,1,1,palette[v])}))
 }
-function runner(id,x,y,step=false,flip=false){
- c.save();c.translate(Math.round(x),Math.round(y));if(flip)c.scale(-1,1)
+function runner(id,x,y,step=false,flip=false,size=1){
+ c.save();c.translate(Math.round(x),Math.round(y));c.scale(flip?-size:size,size)
  sprite(['...000000...','..01111110..','.0122111110.','.0121111110.','.0110000000.','.0103303300.','.0103303300.','00110000000.','010111111010','000111111000','..00000000..',step?'.0110...0110':'..010..010..',step?'.0000...0000':'..000..000..'],-6,-7,[ink,colors[id],'#ffffff88','white'])
  c.restore()
 }
@@ -487,17 +495,69 @@ $('sound').onclick=()=>{
  if(soundOn)previewSound()
  else audioStatus()
 }
+const fruits={
+ apple:{icon:'🍎',duration:5},
+ banana:{icon:'🍌',duration:5},
+ cherries:{icon:'🍒',duration:10},
+ watermelon:{icon:'🍉',duration:5}
+}
+const drops=[]
+// Expirations are on the round clock so pausing freezes every effect.
+const active=(p,type)=>remaining>p.until[type]
+const invisible=p=>active(p,'cherries')&&!p.moving
+const sizeOf=p=>active(p,'apple')?1.5:1
+function spawnFruit(){
+ const types=Object.keys(fruits)
+ const type=types[Math.floor(Math.random()*types.length)]
+ const spots=[]
+ for(let x=32;x<=352;x+=16)for(let y=36;y<=180;y+=16){
+  if(blocks.some(([a,b])=>Math.abs(x-a)<25&&Math.abs(y-b)<27))continue
+  if([...players,...drops].every(p=>distance(p,{x,y})>28))spots.push({x,y})
+ }
+ drops.push({...spots[Math.floor(Math.random()*spots.length)],type})
+}
+function collect(p){
+ for(let i=drops.length-1;i>=0;i--){
+  const item=drops[i]
+  if(distance(p,item)>6+6*sizeOf(p))continue
+  drops.splice(i,1)
+  p.until[item.type]=remaining-fruits[item.type].duration
+  players.forEach(q=>q.think=0)
+  tone(660,.12);tone(990,.2,1320,.08)
+ }
+}
+function touching(a,b){
+ const scale=(sizeOf(a)+sizeOf(b))/2
+ return Math.abs(a.x-b.x)<=12*scale&&Math.abs(a.y-b.y)<=13*scale
+}
+function drawFruit(){
+ c.save()
+ c.font='13px system-ui';c.textAlign='center';c.textBaseline='middle'
+ for(const {x,y,type} of drops){
+  c.beginPath();c.arc(x,y,9,0,Math.PI*2)
+  c.fillStyle='#fffdf3';c.fill();c.strokeStyle=ink;c.lineWidth=1;c.stroke()
+  c.fillText(fruits[type].icon,x,y)
+ }
+ c.restore()
+ const status=[]
+ for(const p of players)for(const [type,end] of Object.entries(p.until)){
+  if(active(p,type))status.push(nameOf(p)+' '+fruits[type].icon+' '+Math.ceil(remaining-end)+'s')
+ }
+ const message=status.join('    ')
+ if($('powers').textContent!==message)$('powers').textContent=message
+}
 function hardSolo(){return solo&&difficulty===2}
 function canTag(from,to){
- return from!==to&&!(hardSolo()&&from.bot&&to.bot)
+ return from!==to&&!active(to,'watermelon')&&!(hardSolo()&&from.bot&&to.bot)
 }
 function begin(){
+ drops.length=0
  map=selectedMap===randomMap?Math.floor(Math.random()*plainMap):selectedMap
  build()
  beat=0
  enableAudio()
  tone(440,.24)
- players.forEach((p,i)=>Object.assign(p,{x:i%2?340:44,y:(i===1||i===2)?178:38,think:0,moving:false,flip:i%2}))
+ players.forEach((p,i)=>Object.assign(p,{x:i%2?340:44,y:(i===1||i===2)?178:38,until:{},think:0,moving:false,flip:i%2}))
  $('names').replaceChildren()
  for(const p of players){
   p.label=document.createElement('span')
@@ -562,7 +622,8 @@ function move(p,axis,d){
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
 function plan(p){
  const chasing=p===tagged
- const targets=players.filter(q=>canTag(p,q))
+ const targets=players.filter(q=>canTag(p,q)&&!invisible(q))
+ if((chasing&&!targets.length)||(!chasing&&invisible(tagged)))return p
  const queue=[{x:p.x,y:p.y,depth:0}]
  const seen=new Set([Math.round(p.y)*512+Math.round(p.x)])
  let best=queue[0],score=-Infinity
@@ -607,6 +668,7 @@ function tick(dt){
  const previous=Math.ceil(remaining)
  remaining=Math.max(0,remaining-dt);lock-=dt
  const seconds=Math.ceil(remaining)
+ if(seconds!==previous&&[50,30,10].includes(seconds))spawnFruit()
  if(seconds!==previous&&seconds<=10){
   if(seconds===0)tone(440,.55,110)
   else tone(seconds<=3?990:740,.14)
@@ -623,12 +685,14 @@ function tick(dt){
  if(p.bot)[dx,dy]=steer(p,dt)
  // The round clock counts down. Only the current tagger gets the penalty.
  const slowedTime=p===tagged?Math.min(dt,Math.max(0,remaining+dt-slowUntil)):0
- let speed=(p.bot?[.68,.86,1][difficulty]:1)*(dt-.25*slowedTime)*(p===tagged?89:80)/(Math.hypot(dx,dy)||1)
+ let speed=(active(p,'banana')?1.5:1)*(p.bot?[.68,.86,1][difficulty]:1)*(dt-.25*slowedTime)*(p===tagged?89:80)/(Math.hypot(dx,dy)||1)
  if(dx)p.flip=dx<0
- p.moving=dx||dy
+ const oldX=p.x,oldY=p.y
  move(p,'x',dx*speed);move(p,'y',dy*speed)
+ p.moving=p.x!==oldX||p.y!==oldY
+ collect(p)
  }
- for(let p of players)if(canTag(tagged,p)&&lock<=0&&Math.abs(p.x-tagged.x)<=12&&Math.abs(p.y-tagged.y)<=13){
+ for(let p of players)if(canTag(tagged,p)&&lock<=0&&touching(p,tagged)){
  tone(320,.12,780);tone(880,.17,1250,.08)
  p.tags++
  tagged=p;slowUntil=remaining-2;players.forEach(q=>q.think=0);lock=1;break
@@ -636,17 +700,25 @@ function tick(dt){
 }
 function draw(){
  c.drawImage(terrain,0,0)
+ drawFruit()
  $('timer').textContent=Math.ceil(remaining)===60?'1:00':'0:'+String(Math.ceil(remaining)).padStart(2,'0')
  $('it').textContent=nameOf(tagged)+' is IT!'+(remaining>slowUntil?' (−25% speed)':'')
  for(let p of players){
  let {x,y,id}=p
+ p.label.hidden=invisible(p)
+ if(p.label.hidden)continue
+ const size=sizeOf(p)
+ if(active(p,'watermelon')){
+  c.save();c.beginPath();c.arc(x,y,11*size,0,Math.PI*2)
+  c.fillStyle='#56fff455';c.fill();c.lineWidth=2;c.strokeStyle='#008473';c.stroke();c.restore()
+ }
  rect(x-6,y+5,12,3,'#24213d40')
- runner(id,x,y,p.moving&&Math.floor(remaining*10)%2,p.flip)
+ runner(id,x,y,p.moving&&Math.floor(remaining*10)%2,p.flip,size)
  p.label.style.left=(x/384*100)+'%'
- p.label.style.top='min('+((y+8)/216*100)+'%, calc(100% - 1.15em - 2px))'
+ p.label.style.top='min('+((y+8*size)/216*100)+'%, calc(100% - 1.15em - 2px))'
  p.label.classList.toggle('tagged',p===tagged)
  if(p===tagged){
- let top=Math.max(1,y-22+Math.sin(remaining*8)*2)
+ let top=Math.max(1,y-22-(size-1)*7+Math.sin(remaining*8)*2)
  for(let j=0;j<2;j++)sprite(['000...000','0100.0010','001000100','.0011100.','..00100..','...000...'],x-4,top+j*6,[ink,lock>0?'white':'#ff4934'])
  }
  }
