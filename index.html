@@ -23,6 +23,8 @@ button[aria-pressed=true]{background:#ffda51}
 label,h2,.label{font:bold 15px monospace;letter-spacing:2px;text-transform:uppercase}
 label{margin-right:10px}
 h2{margin:29px 0 12px}
+.row+.row{margin-top:15px}
+#level{flex-wrap:wrap}
 #maps{gap:2.5%}
 #maps button{padding:0 0 10px;overflow:hidden;flex:1;position:relative;font-size:19px}
 #maps canvas{margin-bottom:8px;border-bottom:3px solid}
@@ -45,7 +47,9 @@ h3{font-size:34px;margin:0}
 <main id="menu">
 <header><canvas></canvas><h1>TAG!</h1><canvas></canvas></header>
 <p>Pass the arrows by touch. Whoever has them at 0:00 is out!</p>
-<div class="row" id="count"><label>Players</label></div>
+<div class="row" id="mode"></div>
+<div class="row" id="level" hidden><label>Difficulty</label></div>
+<div class="row" id="count"><label id="quantity">Players</label></div>
 <h2>Pick a map</h2>
 <div id="maps"></div>
 <div id="keys"></div>
@@ -130,13 +134,27 @@ function choices(parent,options,selected,change){
  })
  $(parent).querySelectorAll('button')[selected].click()
 }
-choices('count',[2,3,4],0,i=>{
- amount=i+2;$('keys').replaceChildren()
+let solo=false,difficulty=1
+function nameOf(p){
+ return solo?(p.id?'Bot '+p.id:'P1'):'Player '+(p.id+1)
+}
+function roster(){
+ $('keys').replaceChildren()
  for(let j=0;j<amount;j++){
  let el=document.createElement('div');el.className='key'
  el.innerHTML='<canvas></canvas>P'+(j+1)+' <kbd>'+['W A S D','↑ ← ↓ →','I J K L','T F G H'][j]+'</kbd>'
+ if(solo&&j)el.innerHTML='<canvas></canvas>Bot '+j
  icon(el.firstChild,j);$('keys').append(el)
  }
+}
+choices('count',[2,3,4],0,i=>{amount=i+2;roster()})
+choices('level',['Easy','Medium','Hard'],1,i=>difficulty=i)
+choices('mode',['Local multiplayer','Solo vs bots'],0,i=>{
+ solo=i===1
+ $('level').hidden=!solo
+ $('quantity').textContent=solo?'Bots':'Players'
+ $('count').querySelectorAll('button').forEach((b,j)=>b.textContent=j+(solo?1:2))
+ roster()
 })
 choices('maps',maps,1,i=>map=i)
 const terrain=document.createElement('canvas')
@@ -158,7 +176,7 @@ function build(){
  c=$('field').getContext('2d')
 }
 function begin(){
- players.forEach((p,i)=>Object.assign(p,{x:i%2?340:44,y:(i===1||i===2)?178:38,flip:i%2}))
+ players.forEach((p,i)=>Object.assign(p,{x:i%2?340:44,y:(i===1||i===2)?178:38,think:0,moving:false,flip:i%2}))
  tagged=players[Math.floor(Math.random()*players.length)]
  remaining=60;delay=3;lock=0;state='running';held.clear()
  $('overlay').hidden=true;$('round').textContent=maps[map]+' · Round '+(amount-players.length+1)
@@ -166,7 +184,7 @@ function begin(){
 }
 function start(){
  $('menu').hidden=true;$('play').hidden=false
- players=Array.from({length:amount},(_,id)=>({id}))
+ players=Array.from({length:amount},(_,id)=>({id,bot:solo&&id>0}))
  build();begin()
 }
 function dialog(title,info,button,action){
@@ -185,43 +203,94 @@ function move(p,axis,d){
  p[axis]=Math.max(axis==="y"?24:16,Math.min(axis==='x'?368:200,old+d))
  for(let [x,y] of blocks)if(Math.abs(p.x-x)<19&&Math.abs(p.y-y)<18)p[axis]=old
 }
+// Search walkable cells for the nearest runner or a safe escape route.
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
+function plan(p){
+ const chasing=p===tagged
+ const targets=players.filter(q=>q!==p)
+ const queue=[{x:p.x,y:p.y,depth:0}]
+ const seen=new Set([Math.round(p.y)*512+Math.round(p.x)])
+ let best=queue[0],score=-Infinity
+ for(let i=0;i<queue.length;i++){
+  const cell=queue[i]
+  if(chasing){
+   const target=targets.find(q=>distance(cell,q)<10)
+   if(target)return cell.first||target
+  }else{
+   const margin=Math.min(cell.x-16,368-cell.x,cell.y-24,200-cell.y)
+   const value=distance(cell,tagged)+Math.min(32,margin)*.65
+   if(value>score){score=value;best=cell}
+   if(cell.depth>=7)continue
+  }
+  for(let dx of [-8,0,8])for(let dy of [-8,0,8]){
+   const x=cell.x+dx,y=cell.y+dy,key=Math.round(y)*512+Math.round(x)
+   if(x<16||x>368||y<24||y>200||seen.has(key))continue
+   if(blocks.some(([a,b])=>Math.abs(x-a)<19&&Math.abs(y-b)<18))continue
+   seen.add(key)
+   queue.push({x,y,depth:cell.depth+1,first:cell.first||{x,y}})
+  }
+ }
+ return best.first||p
+}
+function steer(p,dt){
+ p.think-=dt
+ if(p.think<=0){
+  const goal=plan(p)
+  p.dx=goal.x-p.x;p.dy=goal.y-p.y
+  p.think=[.34,.17,.085][difficulty]
+ }
+ return [p.dx,p.dy]
+}
 function tick(dt){
  if(delay>0){delay=Math.max(0,delay-dt);return}
  remaining=Math.max(0,remaining-dt);lock-=dt
  if(!remaining){
  draw();state='over';players=players.filter(p=>p!==tagged)
  let win=players.length===1
- dialog(win?'Player '+(players[0].id+1)+' wins!':'Player '+(tagged.id+1)+' is out!',win?'Player '+(tagged.id+1)+' was tagged at time out.':players.length+' players remain.',win?'Play again':'Next round',win?start:begin)
+ const lost=solo&&!tagged.bot
+ const finished=win||lost
+ const headline=win?nameOf(players[0])+' wins!':lost?'You’re out!':nameOf(tagged)+' is out!'
+ dialog(headline,finished?nameOf(tagged)+' was tagged at time out.':players.length+' players remain.',finished?'Play again':'Next round',finished?start:begin)
  return
  }
  for(let p of players){
  let [u,l,d,r]=bindings[p.id],dx=held.has(r)-held.has(l),dy=held.has(d)-held.has(u)
- let speed=dt*(p===tagged?89:80)/(Math.hypot(dx,dy)||1)
+ if(p.bot)[dx,dy]=steer(p,dt)
+ let speed=(p.bot?[.68,.86,1][difficulty]:1)*dt*(p===tagged?89:80)/(Math.hypot(dx,dy)||1)
  if(dx)p.flip=dx<0
  p.moving=dx||dy
  move(p,'x',dx*speed);move(p,'y',dy*speed)
  }
  for(let p of players)if(p!==tagged&&lock<=0&&Math.abs(p.x-tagged.x)<=12&&Math.abs(p.y-tagged.y)<=13){
- tagged=p;lock=1;break
+ tagged=p;players.forEach(q=>q.think=0);lock=1;break
  }
 }
 function draw(){
  c.drawImage(terrain,0,0)
  $('timer').textContent=Math.ceil(remaining)===60?'1:00':'0:'+String(Math.ceil(remaining)).padStart(2,'0')
- $('it').textContent='P'+(tagged.id+1)+' is it!'
+ $('it').textContent=nameOf(tagged)+' is it!'
  for(let p of players){
  let {x,y,id}=p
  rect(x-6,y+5,12,3,'#24213d40')
  runner(id,x,y,p.moving&&Math.floor(remaining*10)%2,p.flip)
  c.font='bold 8px monospace';c.textAlign='center'
- rect(x-7,y+8,14,10,ink);c.fillStyle='white';c.fillText('P'+(id+1),Math.round(x),Math.round(y)+16)
+ rect(x-7,y+8,14,10,ink);c.fillStyle='white';c.fillText((p.bot?'B'+id:'P'+(id+1)),Math.round(x),Math.round(y)+16)
  if(p===tagged){
  let top=Math.max(1,y-22+Math.sin(remaining*8)*2)
  for(let j=0;j<2;j++)sprite(['000...000','0100.0010','001000100','.0011100.','..00100..','...000...'],x-4,top+j*6,[ink,lock>0?'white':'#ff4934'])
  }
  }
  if(delay>0){
- rect(168,88,48,40,ink);c.fillStyle='#ffda51';c.font='900 28px system-ui';c.fillText(Math.ceil(delay),192,118)
+ rect(122,79,140,58,ink)
+ c.textAlign='center'
+ c.fillStyle='white'
+ c.font='bold 8px monospace'
+ c.fillText('RANDOM PICK',192,90)
+ c.fillStyle='#ffda51'
+ c.font='900 13px system-ui'
+ c.fillText(nameOf(tagged).toUpperCase()+' IS IT!',192,106)
+ c.font='900 24px system-ui'
+ c.fillText(Math.ceil(delay),192,130)
  }
 }
 function frame(now){
