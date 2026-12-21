@@ -29,7 +29,9 @@ h2{margin:29px 0 12px}
 @media(max-width:780px){#maps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #maps button{display:flex;flex-direction:column;align-items:center;text-align:center}
 #maps button{padding:0 0 10px;overflow:hidden;flex:1;position:relative;font-size:19px}
-#maps canvas{margin-bottom:8px;border-bottom:3px solid}
+#maps canvas{margin-bottom:8px}
+#maps button span{white-space:nowrap;font-size:inherit}
+@media(max-width:340px){#maps button span{font-size:14px}}
 #maps [aria-pressed=true]:after{content:'✓';position:absolute;right:8px;top:8px;border:2px solid;border-radius:50%;background:#ffda51;width:26px;height:26px}
 #keys{margin:25px 0 20px;flex-wrap:wrap}
 .key{display:flex;align-items:center;gap:6px;font:bold 17px system-ui}
@@ -67,16 +69,13 @@ h3{font-size:34px;margin:0}
 @media(max-width:560px){#maps button{font-size:16px}.row{gap:6px}button{padding:8px 14px}#hud{font-size:16px}h1{-webkit-text-stroke:3px var(--ink)}}
 #results{width:min(560px,94vw);padding:clamp(14px,4vw,32px);margin:18px auto}
 #results h2{margin:0 0 8px}
-#reward{display:inline-block;background:#ffda51;border:3px solid;border-radius:16px;font-size:28px;padding:10px 18px;margin:15px 0}
 table{width:100%;border-collapse:collapse;margin:0 0 22px;font-variant-numeric:tabular-nums}
 th,td{padding:10px 3px;border-bottom:2px solid #ded8c6}
 tbody th{text-align:left}
-.balance{background:#ffdf76;border-radius:12px;padding:2px 9px;font-size:15px}
 #results p{margin:5px 0 16px}
 #home{margin-top:16px}
 </style>
 <main id="menu">
-<p id="bonus" role="status" hidden></p>
 <header><canvas></canvas><h1>TAG!</h1><canvas></canvas></header>
 <p id="rules">Arrows show who’s IT. If you’re IT, touch someone to make them IT.<br>
 Run away if you’re being chased. Each round lasts 60 seconds.<br>
@@ -102,9 +101,7 @@ At 0:00, whoever is IT is out. The last player wins!</p>
 <section id="results" class="panel" hidden>
 <h2>Game over</h2>
 <h3 id="outcome"></h3>
-<div id="reward"></div>
-<p id="summary"></p>
-<table><thead><tr><th>Player</th><th>Tags received</th><th>Earned</th><th>Total</th></tr></thead><tbody id="scores"></tbody></table>
+<table><thead><tr><th>Player</th><th>Tags received</th></tr></thead><tbody id="scores"></tbody></table>
 <button class="primary" id="again">Play again ▶</button><br>
 <button id="home">Main menu</button>
 </section>
@@ -114,11 +111,6 @@ const $=id=>document.getElementById(id), ink='#24213d'
 const palette={Red:'#ff524b',Orange:'#ff902d',Yellow:'#ffdc32',Green:'#34cb85',Cyan:'#26e0ef',Blue:'#4485ff',Purple:'#be66ff',Pink:'#ff70b4'}
 const colors=[palette.Red,palette.Blue,palette.Green,palette.Purple]
 let contestants
-const balances=[0,0,0,0]
-try{
- const stored=JSON.parse(localStorage.getItem('tagCoins'))
- if(Array.isArray(stored)&&stored.length===4&&stored.every(n=>Number.isSafeInteger(n)&&n>=0))balances.splice(0,4,...stored)
-}catch{}
 try{
  const saved=JSON.parse(localStorage.getItem('tagColors'))
  if(Array.isArray(saved)&&saved.length===4&&new Set(saved).size===4&&saved.every(v=>Object.values(palette).includes(v)))colors.splice(0,4,...saved)
@@ -192,7 +184,20 @@ function preview(el,i){
 function choices(parent,options,selected,change){
  options.forEach((name,i)=>{
  let b=document.createElement('button');b.textContent=name
- if(parent==='maps'){let el=document.createElement('canvas');b.prepend(el);preview(el,i)}
+ if(parent==='maps'){
+  const el=document.createElement('canvas')
+  const words=name.split(' ')
+  if(words.length===3){
+   const first=document.createElement('span')
+   first.textContent=words.slice(0,2).join(' ')
+   b.replaceChildren(first,words[2])
+   b.setAttribute('aria-label',name)
+  }
+  b.prepend(el)
+  preview(el,i)
+  const [r,g,bTop]=el.getContext('2d').getImageData(0,0,1,1).data
+  b.style.borderTopColor='rgb('+[r,g,bTop].join(',')+')'
+ }
  b.onclick=()=>{for(let item of $(parent).querySelectorAll('button'))item.setAttribute('aria-pressed',item===b);change(i)}
  $(parent).append(b)
  })
@@ -226,12 +231,6 @@ function roster(){
   picker.append(button)
  }
  el.append(picker,document.createElement("output"))
- if(!solo||!j){
-  const balance=document.createElement('span')
-  balance.className='balance'
-  balance.textContent=coinText(balances[j])
-  el.append(balance)
- }
  $('keys').append(el)
  }
  refreshColors()
@@ -259,50 +258,6 @@ choices('mode',['Local multiplayer','Solo vs bots'],0,i=>{
  roster()
 })
 choices('maps',maps,1,i=>map=i)
-let bonusClaimed=false
-const walletKey='tagWallet'
-function saveWallet(){
- try{
-  localStorage.setItem(walletKey,JSON.stringify({balances,bonusClaimed}))
-  return true
- }catch{return false}
-}
-function loadWallet(){
- try{
-  const data=JSON.parse(localStorage.getItem(walletKey))
-  if(!data||!Array.isArray(data.balances)||data.balances.length!==4||
-    !data.balances.every(n=>Number.isSafeInteger(n)&&n>=0))return
-  balances.splice(0,4,...data.balances)
-  bonusClaimed=data.bonusClaimed===true
- }catch{}
-}
-loadWallet();roster()
-async function claimBonus(){
- if(!location.hash.startsWith('#claim='))return
- const token=location.hash.slice(7)
- const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))
- const key=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
- if(key!=='bc433fdcf7418f029cfa7b83ae87fd235a3c249497be17b091c8e376fee0639c')return
- loadWallet()
- const message=$('bonus')
- message.hidden=false
- if(bonusClaimed)message.textContent='Player 1 already claimed this bonus.'
- else{
-  balances[0]+=5000
-  bonusClaimed=true
-  if(!saveWallet()){
-   balances[0]-=5000
-   bonusClaimed=false
-   message.textContent='Enable browser storage to save your bonus.'
-   return
-  }
-  message.textContent='Player 1 received 5,000 coins! Balance: '+balances[0]
-  roster()
- }
- history.replaceState(null,'',location.pathname+location.search)
-}
-claimBonus()
-window.addEventListener('hashchange',claimBonus)
 function scenery(ctx,id){
  const skies=[['#9fe6ff','#ffe19d'],['#10183c','#164a64'],['#ffcb70','#e86b44'],['#439af5','#c3f5ff'],['#ffe79d','#9ed681'],['#723ab7','#ff7094','#ffb162'],['#23144b','#704ca1'],['#74d2bf','#e8ef9d']]
  ctx.save()
@@ -362,10 +317,6 @@ function build(){
  else{
  rect(0,0,384,216,base)
  for(let i=0;i<480;i++)rect(Math.random()*384,Math.random()*216,3,1,i%2?shade:light)
- }
- for(let j=0;j<3;j++){
- let d=j*3
- c.strokeStyle=[map===1?'#18b8da':shade,sky,light][j];c.lineWidth=4;c.strokeRect(d,d,384-d*2,216-d*2)
  }
  // Mirror each layout across the center so both sides have equal routes.
  blocks=[
@@ -530,21 +481,12 @@ function start(){
  players=contestants.slice()
  build();begin()
 }
-function coinText(n){return n+(n===1?' coin':' coins')}
 function finish(winner){
  stopMusic()
  state='finished'
  $('play').hidden=true
  $('results').hidden=false
- const earned=winner?Math.max(1,10-winner.tags):0
- if(winner){
-  loadWallet()
-  balances[winner.id]+=earned
-  saveWallet()
- }
  $('outcome').textContent=solo?(winner?'You win!':'You lost!'):nameOf(winner)+' wins!'
- $('reward').textContent='+'+coinText(earned)
- $('summary').textContent=winner?'10 coins minus 1 per tag, with a minimum of 1.':'You were IT when time ran out. Only winners earn coins.'
  $('scores').replaceChildren()
  for(const p of contestants){
   if(p.bot)continue
@@ -552,7 +494,7 @@ function finish(winner){
   const label=document.createElement('th')
   label.textContent=solo?'You':nameOf(p)
   row.append(label)
-  for(const value of [p.tags,p===winner?earned:0,balances[p.id]])row.insertCell().textContent=value
+  row.insertCell().textContent=p.tags
  }
  $('again').focus()
 }
