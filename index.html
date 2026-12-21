@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TAG! • Local multiplayer</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#24213d;--red:#ff6049;--paper:#fffdf3}
+body{margin:0;color:var(--ink);background:radial-gradient(#e2d9bc 1px,transparent 1.5px) 0 0/17px 17px,#fff6dc;font:bold 16px system-ui;display:grid;place-items:center;min-height:100svh}
+main{width:min(840px,94vw);padding:26px 0;text-align:center}
+h1{margin:0;font:1000 clamp(84px,14vw,128px)/1 system-ui;letter-spacing:-.085em;transform:rotate(-5deg) skew(-7deg);color:var(--red);-webkit-text-stroke:5px var(--ink);text-shadow:0 7px var(--ink)}
+header{display:flex;align-items:center;justify-content:center;gap:5%}
+canvas{image-rendering:pixelated;display:block;width:100%}
+header canvas{width:12%;max-width:88px;transform:rotate(-12deg)}
+header canvas:last-child{transform:rotate(12deg)}
+p{margin:18px 0 26px}
+button,.panel,#game{font:inherit;color:inherit;background:var(--paper);border:3px solid;border-radius:15px;box-shadow:0 5px var(--ink)}
+button{cursor:pointer;padding:9px 20px;transition:transform .12s}
+button:hover{transform:translateY(-3px)}
+button:active{transform:translateY(3px)}
+button[aria-pressed=true]{background:#ffda51}
+.row,#maps,#keys{display:flex;align-items:center;justify-content:center;gap:12px}
+label,h2,.label{font:bold 15px monospace;letter-spacing:2px;text-transform:uppercase}
+label{margin-right:10px}
+h2{margin:29px 0 12px}
+#maps{gap:2.5%}
+#maps button{padding:0 0 10px;overflow:hidden;flex:1;position:relative;font-size:19px}
+#maps canvas{margin-bottom:8px;border-bottom:3px solid}
+#maps [aria-pressed=true]:after{content:'✓';position:absolute;right:8px;top:8px;border:2px solid;border-radius:50%;background:#ffda51;width:26px;height:26px}
+#keys{margin:25px 0 20px;flex-wrap:wrap}
+.key{display:flex;align-items:center;gap:6px;font:bold 15px monospace}
+.key canvas{width:38px}
+kbd{background:var(--paper);border:2px solid;border-radius:5px;padding:4px;box-shadow:0 2px}
+.primary{background:var(--red);font-size:21px;font-weight:900;width:min(330px,85%);padding:14px}
+#play{position:relative;width:min(96vw,144vh,1152px)}
+#hud{justify-content:space-between;margin-bottom:14px;font-size:20px}
+#game{overflow:hidden}
+#overlay{position:absolute;inset:0;background:#24213d66;display:grid;place-items:center;border-radius:15px}
+.panel{padding:26px;width:min(410px,95%);text-align:center}
+h3{font-size:34px;margin:0}
+#back{margin-top:14px;border:none;box-shadow:none}
+[hidden]{display:none!important}
+@media(max-width:560px){#maps button{font-size:14px}.row{gap:6px}button{padding:8px 14px}#hud{font-size:14px}h1{-webkit-text-stroke:3px var(--ink)}}
+</style>
+<main id="menu">
+<header><canvas></canvas><h1>TAG!</h1><canvas></canvas></header>
+<p>Pass the arrows by touch. Whoever has them at 0:00 is out!</p>
+<div class="row" id="count"><label>Players</label></div>
+<h2>Pick a map</h2>
+<div id="maps"></div>
+<div id="keys"></div>
+<button class="primary" id="start">Start game ▶</button>
+</main>
+<section hidden id="play">
+<div class="row" id="hud"><span id="round"></span><strong id="timer"></strong><span id="it"></span><button id="pause">Pause</button></div>
+<div id="game"><canvas width="384" height="216" id="field"></canvas></div>
+<div id="overlay" hidden><div class="panel"><h3 id="title"></h3><p id="info"></p><button class="primary" id="next"></button><br><button id="back">Main menu</button></div></div>
+</section>
+<script>
+'use strict'
+const $=id=>document.getElementById(id), ink='#24213d'
+const colors=['#ff524b','#4485ff','#34cb85','#be66ff']
+const bindings=['wasd',['ArrowUp','ArrowLeft','ArrowDown','ArrowRight'],'ijkl','tfgh']
+const maps=['Winter','Beach','Desert']
+const palettes=[
+ ['#89d7ff','#daefff','#a8d3f6','#f6ffff','#31788a','#194967'],
+ ['#6edfff','#ffe294','#ffbd63','#fff2bd','#4bc569','#22845e'],
+ ['#ffae75','#ffbf72','#ec904e','#ffdd88','#85ba55','#43825b']]
+let c,amount=2,map=1,players,tagged,remaining,delay,lock,state='menu',last,blocks
+const held=new Set()
+function rect(x,y,w,h,color){c.fillStyle=color;c.fillRect(Math.round(x),Math.round(y),w,h)}
+function sprite(rows,x,y,palette){
+ rows.forEach((row,j)=>[...row].forEach((v,i)=>{if(v!=='.')rect(x+i,y+j,1,1,palette[v])}))
+}
+function runner(id,x,y,step=false,flip=false){
+ c.save();c.translate(Math.round(x),Math.round(y));if(flip)c.scale(-1,1)
+ sprite(['...000000...','..01111110..','.0122111110.','.0121111110.','.0110000000.','.0103303300.','.0103303300.','00110000000.','010111111010','000111111000','..00000000..',step?'.0110...0110':'..010..010..',step?'.0000...0000':'..000..000..'],-6,-7,[ink,colors[id],'#ffffff88','white'])
+ c.restore()
+}
+function icon(el,id){
+ el.width=el.height=16;c=el.getContext('2d');runner(id,8,8,true,id===1)
+}
+document.querySelectorAll('header canvas').forEach(icon)
+function plant(x,y){
+ const a=palettes[map]
+ if(map===0){
+ rect(x-2,y-8,4,9,ink)
+ for(let i=0;i<3;i++){
+ let w=9-i*2
+ for(let j=0;j<6;j++)rect(x-w+j,y-4-i*6-j*2,2*(w-j)+1,2,j>=3?a[3]:j?a[4]:a[5])
+ }
+ }else if(map===1){
+ for(let i=0;i<7;i++)rect(x-2+Math.floor(i/3),y-i*3-3,5,3,i%2?'#aa5937':'#d77a39')
+ for(let d of [-1,1])for(let i=0;i<6;i++){
+ rect(x+d*i*2-2,y-21+Math.floor((i-2)**2/2),5,5,a[5])
+ rect(x+d*i*2-2,y-23+Math.floor((i-2)**2/2),5,3,a[4])
+ rect(x+d*i-2,y-21-i,4,3,a[4])
+ }
+ }else{
+ rect(x-3,y-22,7,23,a[5]);rect(x-2,y-23,4,22,a[4])
+ for(let d of [-1,1]){
+ let h=y-12-d*3
+ rect(x+d*7-2,h,5,10,a[5]);rect(x+d*7-2,h,3,7,a[4])
+ rect(x+(d<0?-7:2),h+6,6,4,a[5])
+ }
+ }
+}
+function preview(el,i){
+ map=i;el.width=112;el.height=60;c=el.getContext('2d')
+ let [sky,sand,shade,light]=palettes[i]
+ rect(0,0,112,60,sky)
+ rect(76,7,12,16,'#fff6af');rect(74,9,16,12,'#fff6af')
+ for(let x of [8,43,94]){rect(x,13,16,3,'white');rect(x+4,10,7,4,'white')}
+ for(let x=0;x<112;x++){
+ let y=i===1?29:Math.round(17+Math.abs((x+9)%43-21)*.8)
+ rect(x,y,1,28,i===1?'#13bdda':shade)
+ if(!i)rect(x,y,1,5,light)
+ let h=Math.round(41+3*Math.sin(x/16))
+ rect(x,h,1,22,sand);rect(x,h,1,2,light)
+ }
+ for(let j=0;j<22;j++)rect(j*37%112,46+j*7%13,3,1,j%2?light:shade)
+ plant(18,49);plant(96,53);if(!i)plant(31,45)
+}
+function choices(parent,options,selected,change){
+ options.forEach((name,i)=>{
+ let b=document.createElement('button');b.textContent=name
+ if(parent==='maps'){let el=document.createElement('canvas');b.prepend(el);preview(el,i)}
+ b.onclick=()=>{for(let item of $(parent).querySelectorAll('button'))item.setAttribute('aria-pressed',item===b);change(i)}
+ $(parent).append(b)
+ })
+ $(parent).querySelectorAll('button')[selected].click()
+}
+choices('count',[2,3,4],0,i=>{
+ amount=i+2;$('keys').replaceChildren()
+ for(let j=0;j<amount;j++){
+ let el=document.createElement('div');el.className='key'
+ el.innerHTML='<canvas></canvas>P'+(j+1)+' <kbd>'+['W A S D','↑ ← ↓ →','I J K L','T F G H'][j]+'</kbd>'
+ icon(el.firstChild,j);$('keys').append(el)
+ }
+})
+choices('maps',maps,1,i=>map=i)
+const terrain=document.createElement('canvas')
+terrain.width=384;terrain.height=216
+function build(){
+ c=terrain.getContext('2d')
+ let [sky,base,shade,light]=palettes[map]
+ rect(0,0,384,216,base)
+ for(let i=0;i<480;i++)rect(Math.random()*384,Math.random()*216,3,1,i%2?shade:light)
+ for(let j=0;j<3;j++){
+ let d=j*3
+ c.strokeStyle=[map===1?'#18b8da':shade,sky,light][j];c.lineWidth=4;c.strokeRect(d,d,384-d*2,216-d*2)
+ }
+ blocks=[[[94,65],[94,151],[192,108]],[[106,108],[164,52],[164,164]],[[78,108],[130,61],[130,155],[192,108]]][map].flatMap(([x,y])=>x===192?[[x,y]]:[[x,y],[384-x,y]])
+ for(let [x,y] of blocks){
+ rect(x-14,y-9,28,21,shade);rect(x-11,y-12,22,21,light)
+ plant(x,y+6)
+ }
+ c=$('field').getContext('2d')
+}
+function begin(){
+ players.forEach((p,i)=>Object.assign(p,{x:i%2?340:44,y:(i===1||i===2)?178:38,flip:i%2}))
+ tagged=players[Math.floor(Math.random()*players.length)]
+ remaining=60;delay=3;lock=0;state='running';held.clear()
+ $('overlay').hidden=true;$('round').textContent=maps[map]+' · Round '+(amount-players.length+1)
+ last=performance.now();draw()
+}
+function start(){
+ $('menu').hidden=true;$('play').hidden=false
+ players=Array.from({length:amount},(_,id)=>({id}))
+ build();begin()
+}
+function dialog(title,info,button,action){
+ $('title').textContent=title;$('info').textContent=info;$('next').textContent=button;$('next').onclick=action
+ $('overlay').hidden=false;held.clear();$('next').focus()
+}
+function pause(){
+ if(state!=='running')return
+ state='paused'
+ dialog('Paused','Press Escape to resume.','Resume',()=>{last=performance.now();state='running';$('overlay').hidden=true})
+}
+$('pause').onclick=pause;$('start').onclick=start
+$('back').onclick=()=>{state='menu';$('play').hidden=true;$('menu').hidden=false}
+function move(p,axis,d){
+ let old=p[axis]
+ p[axis]=Math.max(axis==="y"?24:16,Math.min(axis==='x'?368:200,old+d))
+ for(let [x,y] of blocks)if(Math.abs(p.x-x)<19&&Math.abs(p.y-y)<18)p[axis]=old
+}
+function tick(dt){
+ if(delay>0){delay=Math.max(0,delay-dt);return}
+ remaining=Math.max(0,remaining-dt);lock-=dt
+ if(!remaining){
+ draw();state='over';players=players.filter(p=>p!==tagged)
+ let win=players.length===1
+ dialog(win?'Player '+(players[0].id+1)+' wins!':'Player '+(tagged.id+1)+' is out!',win?'Player '+(tagged.id+1)+' was tagged at time out.':players.length+' players remain.',win?'Play again':'Next round',win?start:begin)
+ return
+ }
+ for(let p of players){
+ let [u,l,d,r]=bindings[p.id],dx=held.has(r)-held.has(l),dy=held.has(d)-held.has(u)
+ let speed=dt*(p===tagged?89:80)/(Math.hypot(dx,dy)||1)
+ if(dx)p.flip=dx<0
+ p.moving=dx||dy
+ move(p,'x',dx*speed);move(p,'y',dy*speed)
+ }
+ for(let p of players)if(p!==tagged&&lock<=0&&Math.abs(p.x-tagged.x)<=12&&Math.abs(p.y-tagged.y)<=13){
+ tagged=p;lock=1;break
+ }
+}
+function draw(){
+ c.drawImage(terrain,0,0)
+ $('timer').textContent=Math.ceil(remaining)===60?'1:00':'0:'+String(Math.ceil(remaining)).padStart(2,'0')
+ $('it').textContent='P'+(tagged.id+1)+' is it!'
+ for(let p of players){
+ let {x,y,id}=p
+ rect(x-6,y+5,12,3,'#24213d40')
+ runner(id,x,y,p.moving&&Math.floor(remaining*10)%2,p.flip)
+ c.font='bold 8px monospace';c.textAlign='center'
+ rect(x-7,y+8,14,10,ink);c.fillStyle='white';c.fillText('P'+(id+1),Math.round(x),Math.round(y)+16)
+ if(p===tagged){
+ let top=Math.max(1,y-22+Math.sin(remaining*8)*2)
+ for(let j=0;j<2;j++)sprite(['000...000','0100.0010','001000100','.0011100.','..00100..','...000...'],x-4,top+j*6,[ink,lock>0?'white':'#ff4934'])
+ }
+ }
+ if(delay>0){
+ rect(168,88,48,40,ink);c.fillStyle='#ffda51';c.font='900 28px system-ui';c.fillText(Math.ceil(delay),192,118)
+ }
+}
+function frame(now){
+ if(state==='running'){
+ let dt=Math.max(0,(now-last)/1000);last=now
+ while(dt>0&&state==='running'){let step=Math.min(dt,1/120);tick(step);dt-=step}
+ if(state==='running')draw()
+ }
+ requestAnimationFrame(frame)
+}
+function key(e){return e.key.length===1?e.key.toLowerCase():e.key}
+window.onkeydown=e=>{
+ if(e.key==='Escape'&&!e.repeat){if(state==='paused')$('next').click();else pause()}
+ if(state==='running'&&bindings.some(b=>b.includes(key(e)))){e.preventDefault();held.add(key(e))}
+}
+window.onkeyup=e=>held.delete(key(e))
+window.onblur=pause
+requestAnimationFrame(frame)
+</script>
+</html>
