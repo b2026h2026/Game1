@@ -89,6 +89,7 @@ tbody th{text-align:left}
 <header><canvas></canvas><h1>TAG!</h1><canvas></canvas></header>
 <p id="rules">Arrows show who’s IT. If you’re IT, touch someone to make them IT.<br>
 Run away if you’re being chased. Each round lasts 60 seconds.<br>
+Step into either glowing portal to jump to the other one.<br>
 At 0:00, whoever is IT is out. The last player wins!</p>
 <section id="fruitSettings">
 <div class="row">
@@ -621,12 +622,60 @@ function spawnFruit(){
  const types=selectedFruits()
  if(!types.length)return
  const type=types[Math.floor(Math.random()*types.length)]
+ drops.push({...randomSpot(),type})
+}
+const portals=[]
+function randomSpot(minGap=30){
  const spots=[]
- for(let x=32;x<=352;x+=16)for(let y=36;y<=180;y+=16){
-  if(blocks.some(([a,b])=>Math.abs(x-a)<25&&Math.abs(y-b)<27))continue
-  if([...players,...drops].every(p=>distance(p,{x,y})>28))spots.push({x,y})
+ const occupied=[...players,...drops]
+ for(let x=28;x<=356;x+=8)for(let y=32;y<=184;y+=8){
+  if(blocks.some(([a,b])=>Math.abs(x-a)<29&&Math.abs(y-b)<32))continue
+  const spot={x,y}
+  if(occupied.some(p=>distance(p,spot)<30))continue
+  if(portals.every(other=>distance(other,spot)>=minGap))spots.push(spot)
  }
- drops.push({...spots[Math.floor(Math.random()*spots.length)],type})
+ return spots[Math.floor(Math.random()*spots.length)]
+}
+function placePortals(){
+ portals.length=0
+ portals.push(randomSpot())
+ portals.push(randomSpot(144))
+}
+function teleport(p){
+ const entry=portals.findIndex(gate=>distance(p,gate)<=10)
+ if(entry===-1){
+  if(portals.every(gate=>distance(p,gate)>15))p.insideGate=false
+  return
+ }
+ if(p.insideGate)return
+ p.insideGate=true
+ const exit=portals[1-entry]
+ p.x=exit.x
+ p.y=exit.y
+ p.moving=true
+ players.forEach(q=>q.think=0)
+ tone(240,.22,1080)
+ tone(780,.16,440,.09)
+}
+function drawPortals(){
+ portals.forEach(({x,y},index)=>{
+  const color=index?'#ff65ec':'#36efff'
+  c.save()
+  c.translate(x,y)
+  c.fillStyle='#1b103c'
+  c.beginPath()
+  c.ellipse(0,0,10,13,0,0,Math.PI*2)
+  c.fill()
+  for(let i=0;i<32;i++){
+   const angle=i*Math.PI/16
+   rect(8*Math.cos(angle)-1,11*Math.sin(angle)-1,3,3,(i+Math.floor(remaining*14))%8<2?'white':color)
+  }
+  for(let i=0;i<14;i++){
+   const angle=i*.38+remaining*4
+   rect(i*.36*Math.cos(angle)-1,i*.52*Math.sin(angle)-1,2,2,color)
+  }
+  c.restore()
+ })
 }
 function collect(p){
  for(let i=drops.length-1;i>=0;i--){
@@ -666,7 +715,8 @@ function begin(){
  beat=0
  enableAudio()
  tone(440,.24)
- players.forEach((p,i)=>Object.assign(p,{x:i%2?340:44,y:(i===1||i===2)?178:38,until:{},think:0,moving:false,flip:i%2}))
+ players.forEach((p,i)=>Object.assign(p,{x:i%2?340:44,y:(i===1||i===2)?178:38,insideGate:false,until:{},think:0,moving:false,flip:i%2}))
+ placePortals()
  $('names').replaceChildren()
  for(const p of players){
   p.label=document.createElement('span')
@@ -800,6 +850,7 @@ function tick(dt){
  const oldX=p.x,oldY=p.y
  move(p,'x',dx*speed);move(p,'y',dy*speed)
  p.moving=p.x!==oldX||p.y!==oldY
+ teleport(p)
  collect(p)
  }
  for(let p of players)if(canTag(tagged,p)&&lock<=0&&touching(p,tagged)){
@@ -810,6 +861,7 @@ function tick(dt){
 }
 function draw(){
  c.drawImage(terrain,0,0)
+ drawPortals()
  drawFruit()
  $('timer').textContent=Math.ceil(remaining)===60?'1:00':'0:'+String(Math.ceil(remaining)).padStart(2,'0')
  $('it').textContent=nameOf(tagged)+' is IT!'+(remaining>slowUntil?' (−25% speed)':'')
