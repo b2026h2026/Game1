@@ -77,7 +77,7 @@ tbody th{text-align:left}
 #fruitSettings{margin:20px auto}
 #fruitSettings label{display:flex;align-items:center;justify-content:center;gap:6px;margin:0;cursor:pointer}
 #fruitSettings input{width:19px;height:19px;accent-color:var(--ink);cursor:pointer}
-#fruitOptions{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px auto}
+#fruitOptions{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:12px auto}
 #fruitOptions label{flex-wrap:wrap;padding:10px 2px;border:2px solid;border-radius:12px;background:var(--paper);font-size:16px}
 #fruitOptions label:has(:checked){background:#ffdf76}
 #fruitOptions small{width:100%;font-weight:600}
@@ -96,6 +96,7 @@ At 0:00, whoever is IT is out. The last player wins!</p>
 <button id="allFruit">Select all</button>
 </div>
 <div id="fruitOptions">
+<label><input type="checkbox" value="pineapple" checked><span data-fruit="pineapple"></span>Pineapple<small>Tag nearest eligible player once</small></label>
 <label><input type="checkbox" value="apple" checked><span data-fruit="apple"></span>Apple<small>Bigger for 5s</small></label>
 <label><input type="checkbox" value="banana" checked><span data-fruit="banana"></span>Banana<small>50% faster for 5s</small></label>
 <label><input type="checkbox" value="cherries" checked><span data-fruit="cherries"></span>Cherries<small>Invisible when still for 10s</small></label>
@@ -571,6 +572,7 @@ $('sound').onclick=()=>{
  else audioStatus()
 }
 const fruits={
+ pineapple:{rows:['....0....','.0..1..0.','..10101..','...101...','..22222..','.2323232.','232242232','223222322','232232232','223222322','.2323232.','..22222..'],colors:['#23954b','#96e845','#ffce32','#df7816','#fff69f']},
  apple:{duration:5,rows:['.....0.11.','.....011..','.22220222.','2332222222','2322222222','2222222224','2222222244','.22222244.','.42222444.','..44..44..'],colors:['#824522','#57db53','#ff3542','#fff4bb','#b71539']},
  banana:{duration:5,rows:['........00..','........11..','........211.','.......2211.','......22111.','.....221113.','00.2221113..','.111111133..','..3311333...','....333.....'],colors:['#934a23','#ffdc26','#fff9aa','#ed9524']},
  cherries:{duration:10,rows:['.....000111.','....0..01111','...0....0...','..0.....0...','..0......0..','.222.....0..','23222...222.','22224..23222','22444..22224','.444...22444','........444.'],colors:['#32894b','#7edf46','#ff2052','#fff0d8','#ad0b44']},
@@ -634,10 +636,26 @@ function randomSpot(){
  }
  return spots[Math.floor(Math.random()*spots.length)]
 }
+function tagPlayer(target){
+ tone(320,.12,780);tone(880,.17,1250,.08)
+ target.tags++
+ tagged=target
+ slowUntil=remaining-2
+ lock=1
+ players.forEach(q=>q.think=0)
+}
 function collect(p){
  for(let i=drops.length-1;i>=0;i--){
   const item=drops[i]
   if(distance(p,item)>6+6*sizeOf(p))continue
+  if(item.type==='pineapple'){
+   const nearest=players.filter(q=>q!==tagged&&canTag(p,q))
+    .sort((a,b)=>distance(p,a)-distance(p,b))[0]
+   if(!nearest)continue
+   drops.splice(i,1)
+   tagPlayer(nearest)
+   continue
+  }
   drops.splice(i,1)
   p.until[item.type]=remaining-fruits[item.type].duration
   players.forEach(q=>q.think=0)
@@ -806,12 +824,11 @@ function tick(dt){
  const oldX=p.x,oldY=p.y
  move(p,'x',dx*speed);move(p,'y',dy*speed)
  p.moving=p.x!==oldX||p.y!==oldY
- collect(p)
  }
+ for(const p of players)collect(p)
  for(let p of players)if(canTag(tagged,p)&&lock<=0&&touching(p,tagged)){
- tone(320,.12,780);tone(880,.17,1250,.08)
- p.tags++
- tagged=p;slowUntil=remaining-2;players.forEach(q=>q.think=0);lock=1;break
+ tagPlayer(p)
+ break
  }
 }
 function draw(){
