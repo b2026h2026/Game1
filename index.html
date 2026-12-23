@@ -102,7 +102,7 @@ At 0:00, whoever is IT is out. The last player wins!</p>
 <label><input type="checkbox" value="cherries" checked><span data-fruit="cherries"></span>Cherries<small>Invisible when still for 10s</small></label>
 <label><input type="checkbox" value="watermelon" checked><span data-fruit="watermelon"></span>Watermelon<small>Tag protection for 5s</small></label>
 </div>
-<small id="fruitHint">One selected fruit appears at 50, 30 and 10 seconds left.</small>
+<small id="fruitHint">Fruit appears at 50, 30 and 10 seconds left. Grab it within 5 seconds!</small>
 </section>
 <div class="row" id="mode"></div>
 <div class="row" id="level" hidden><label>Difficulty</label></div>
@@ -623,7 +623,7 @@ function spawnFruit(){
  const types=selectedFruits()
  if(!types.length)return
  const type=types[Math.floor(Math.random()*types.length)]
- drops.push({...randomSpot(),type})
+ drops.push({...randomSpot(),type,expiresAt:remaining-5})
 }
 function randomSpot(){
  const spots=[]
@@ -672,7 +672,7 @@ function drawFruit(){
   rect(x-5,y+7,10,2,'#15112d50')
   drawPickup(type,x,y+Math.round(Math.sin(remaining*5)))
  }
- const status=[]
+ const status=drops.map(item=>fruits[item.type].icon+' Pickup · '+Math.ceil(remaining-item.expiresAt-1e-9)+'s')
  for(const p of players)for(const [type,end] of Object.entries(p.until)){
   if(active(p,type))status.push(nameOf(p)+' '+fruits[type].icon+' '+Math.ceil(remaining-end)+'s')
  }
@@ -800,6 +800,9 @@ function tick(dt){
  }
  const previous=Math.ceil(remaining)
  remaining=Math.max(0,remaining-dt);lock-=dt
+ for(let i=drops.length-1;i>=0;i--){
+  if(remaining<=drops[i].expiresAt+1e-9)drops.splice(i,1)
+ }
  const seconds=Math.ceil(remaining)
  if(seconds!==previous&&[50,30,10].includes(seconds))spawnFruit()
  if(seconds!==previous&&seconds<=10){
