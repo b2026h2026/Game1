@@ -85,7 +85,7 @@ tbody th{text-align:left}
 #fruitSettings button{padding:5px 10px}
 @media(max-width:740px){#fruitOptions{grid-template-columns:repeat(2,1fr)}}
 #dashBar{flex-wrap:wrap;margin-top:12px;gap:8px}
-#dashBar button{background:#ffda51;padding:7px 10px;min-width:125px;font-variant-numeric:tabular-nums;border-left:10px solid var(--player)}
+#dashBar button{background:#ffda51;padding:7px 10px;min-width:125px;font-variant-numeric:tabular-nums;border:3px solid black}
 #dashBar button:disabled{background:#eee9dc;cursor:default;transform:none}
 </style>
 <main id="menu">
@@ -696,14 +696,14 @@ function direction(p){
 function updateDash(p){
  const seconds=Math.ceil(p.readyAt<remaining-1e-8?remaining-p.readyAt:0)
  const button=p.dashButton
- button.disabled=delay>0||seconds>0||state!=='running'
- const text='P'+(p.id+1)+' Dash · '+(seconds?seconds+'s':dashKeys[p.id].toUpperCase())
+ button.disabled=p.bot||delay>0||seconds>0||state!=='running'
+ const text=(p.bot?nameOf(p):'P'+(p.id+1))+' Dash · '+(seconds?seconds+'s':p.bot?'Ready':dashKeys[p.id].toUpperCase())
  if(button.textContent!==text)button.textContent=text
 }
-function dash(p){
- if(!p||p.bot||state!=='running'||delay>0||remaining>p.readyAt+1e-8)return
- const [dx,dy]=direction(p)
- if(dx||dy)p.heading=[dx,dy]
+function dash(p,heading){
+ if(!p||state!=='running'||delay>0||remaining>p.readyAt+1e-8)return
+ const [dx,dy]=heading||direction(p)
+ if(dx||dy)p.heading=[Math.sign(dx),Math.sign(dy)]
  p.readyAt=remaining-5
  p.dashUntil=remaining-.16
  updateDash(p)
@@ -719,14 +719,11 @@ function begin(){
  $('names').replaceChildren()
  $('dashBar').replaceChildren()
  for(const p of players){
-  if(!p.bot){
-   p.heading=[p.flip?-1:1,0]
-   p.readyAt=p.dashUntil=60
-   p.dashButton=document.createElement('button')
-   p.dashButton.style.setProperty('--player',colors[p.id])
-   p.dashButton.onclick=()=>dash(p)
-   $('dashBar').append(p.dashButton)
-  }
+  p.heading=[p.flip?-1:1,0]
+  p.readyAt=p.dashUntil=60
+  p.dashButton=document.createElement('button')
+  if(!p.bot)p.dashButton.onclick=()=>dash(p)
+  $('dashBar').append(p.dashButton)
   p.label=document.createElement('span')
   p.label.textContent=p.bot?'B'+(p.id-humans+1):'P'+(p.id+1)
   $('names').append(p.label)
@@ -815,12 +812,28 @@ function plan(p){
  }
  return best.first||p
 }
+function considerDash(p){
+ if(remaining>p.readyAt+1e-8||(!p.dx&&!p.dy))return
+ const chasing=p===tagged
+ const close=chasing
+  ?players.some(q=>canTag(p,q)&&!invisible(q)&&distance(p,q)<[52,76,100][difficulty])
+  :!invisible(tagged)&&canTag(tagged,p)&&distance(p,tagged)<[30,44,58][difficulty]
+ if(!close)return
+ const length=Math.hypot(p.dx,p.dy)
+ // Avoid spending the dash against an obstacle or arena wall.
+ for(let d=5;d<=30;d+=5){
+  const x=p.x+p.dx*d/length,y=p.y+p.dy*d/length
+  if(x<16||x>368||y<24||y>200||blocks.some(([a,b])=>Math.abs(x-a)<19&&Math.abs(y-b)<18))return
+ }
+ dash(p,[p.dx,p.dy])
+}
 function steer(p,dt){
  p.think-=dt
  if(p.think<=0){
   const goal=plan(p)
   p.dx=goal.x-p.x;p.dy=goal.y-p.y
   p.think=[.34,.17,.085][difficulty]
+  considerDash(p)
  }
  return [p.dx,p.dy]
 }
@@ -852,9 +865,10 @@ function tick(dt){
  return
  }
  for(let p of players){
- const dashing=!p.bot&&remaining>p.dashUntil
- let [dx,dy]=p.bot?steer(p,dt):dashing?p.heading:direction(p)
- if(!p.bot&&!dashing&&(dx||dy))p.heading=[dx,dy]
+ if(p.bot&&remaining<=p.dashUntil)steer(p,dt)
+ const dashing=remaining>p.dashUntil
+ let [dx,dy]=dashing?p.heading:p.bot?[p.dx,p.dy]:direction(p)
+ if(!p.bot&&!dashing&&(dx||dy))p.heading=[Math.sign(dx),Math.sign(dy)]
  // The round clock counts down. Only the current tagger gets the penalty.
  const slowedTime=p===tagged?Math.min(dt,Math.max(0,remaining+dt-slowUntil)):0
  let speed=(dashing?3:1)*(active(p,'banana')?1.5:1)*(p.bot?[.68,.86,1][difficulty]:1)*(dt-.25*slowedTime)*(p===tagged?89:80)/(Math.hypot(dx,dy)||1)
@@ -876,10 +890,10 @@ function draw(){
  $('it').textContent=nameOf(tagged)+' is IT!'+(remaining>slowUntil?' (−25% speed)':'')
  for(let p of players){
  let {x,y,id}=p
- if(!p.bot)updateDash(p)
+ updateDash(p)
  p.label.hidden=invisible(p)
  if(p.label.hidden)continue
- if(!p.bot&&remaining>p.dashUntil){
+ if(remaining>p.dashUntil){
   const [dx,dy]=p.heading
   for(let i=1;i<=3;i++)rect(x-dx*i*5-2,y-dy*i*5-2,4,4,colors[id])
  }
