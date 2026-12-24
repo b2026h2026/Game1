@@ -630,6 +630,7 @@ function spawnFruit(){
  if(!types.length)return
  const type=types[Math.floor(Math.random()*types.length)]
  drops.push({...randomSpot(),type,expiresAt:remaining-5})
+ players.forEach(p=>p.think=0)
 }
 function randomSpot(){
  const spots=[]
@@ -650,12 +651,16 @@ function tagPlayer(target){
  lock=1
  players.forEach(q=>q.think=0)
 }
+const pickupRadius=p=>6+6*sizeOf(p)
+function pineappleTargets(p){
+ return players.filter(q=>q!==tagged&&canTag(p,q))
+}
 function collect(p){
  for(let i=drops.length-1;i>=0;i--){
   const item=drops[i]
-  if(distance(p,item)>6+6*sizeOf(p))continue
+  if(distance(p,item)>pickupRadius(p))continue
   if(item.type==='pineapple'){
-   const nearest=players.filter(q=>q!==tagged&&canTag(p,q))
+   const nearest=pineappleTargets(p)
     .sort((a,b)=>distance(p,a)-distance(p,b))[0]
    if(!nearest)continue
    drops.splice(i,1)
@@ -784,16 +789,33 @@ function move(p,axis,d){
 }
 // Search walkable cells for the nearest runner or a safe escape route.
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
-function plan(p){
+function plan(p,fruit=null,budget=Infinity){
  const chasing=p===tagged
  const targets=players.filter(q=>canTag(p,q)&&!invisible(q))
- if((chasing&&!targets.length)||(!chasing&&invisible(tagged)))return p
- const queue=[{x:p.x,y:p.y,depth:0}]
+ const threatened=!chasing&&!invisible(tagged)&&canTag(tagged,p)
+ if(!fruit){
+  if(!chasing&&active(p,'cherries')&&(!threatened||distance(p,tagged)>48))return p
+  const speed=[.68,.86,1][difficulty]*(chasing?89:80)*(active(p,'banana')?1.5:1)
+  for(const item of drops){
+   const reach=speed*(remaining-item.expiresAt)
+   if(active(p,item.type)||distance(p,item)>reach+pickupRadius(p))continue
+   if(item.type==='pineapple'&&!pineappleTargets(p).length)continue
+   if(threatened&&distance(p,tagged)<44)continue
+   if(chasing&&targets.some(q=>distance(p,q)<32))continue
+   const step=plan(p,item,reach)
+   if(step)return step
+  }
+  if((chasing&&!targets.length)||(!chasing&&invisible(tagged)))return p
+ }
+ const queue=[{x:p.x,y:p.y,depth:0,travel:0}]
  const seen=new Set([Math.round(p.y)*512+Math.round(p.x)])
  let best=queue[0],score=-Infinity
  for(let i=0;i<queue.length;i++){
   const cell=queue[i]
-  if(chasing){
+  if(fruit){
+   if(distance(cell,fruit)<=pickupRadius(p))return cell.first||fruit
+   if(cell.travel>=budget)continue
+  }else if(chasing){
    const target=targets.find(q=>distance(cell,q)<10)
    if(target)return cell.first||target
   }else{
@@ -806,11 +828,12 @@ function plan(p){
    const x=cell.x+dx,y=cell.y+dy,key=Math.round(y)*512+Math.round(x)
    if(x<16||x>368||y<24||y>200||seen.has(key))continue
    if(blocks.some(([a,b])=>Math.abs(x-a)<19&&Math.abs(y-b)<18))continue
+   if(fruit&&threatened&&distance({x,y},tagged)<36)continue
    seen.add(key)
-   queue.push({x,y,depth:cell.depth+1,first:cell.first||{x,y}})
+   queue.push({x,y,depth:cell.depth+1,travel:cell.travel+(dx&&dy?8*Math.SQRT2:8),first:cell.first||{x,y}})
   }
  }
- return best.first||p
+ return fruit?null:best.first||p
 }
 function considerDash(p){
  if(remaining>p.readyAt+1e-8||(!p.dx&&!p.dy))return
@@ -848,7 +871,7 @@ function tick(dt){
  const previous=Math.ceil(remaining)
  remaining=Math.max(0,remaining-dt);lock-=dt
  for(let i=drops.length-1;i>=0;i--){
-  if(remaining<=drops[i].expiresAt+1e-9)drops.splice(i,1)
+  if(remaining<=drops[i].expiresAt+1e-9){drops.splice(i,1);players.forEach(p=>p.think=0)}
  }
  const seconds=Math.ceil(remaining)
  if(seconds!==previous&&[50,30,10].includes(seconds))spawnFruit()
