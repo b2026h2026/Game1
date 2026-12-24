@@ -43,7 +43,7 @@ h2{margin:29px 0 12px}
 #keys{margin-top:10px}
 kbd{background:var(--paper);border:2px solid;border-radius:5px;padding:4px;box-shadow:0 2px}
 .primary{background:var(--red);font-size:21px;font-weight:900;width:min(330px,85%);padding:14px}
-#play{position:relative;width:min(96vw,144vh,1152px)}
+#play{position:relative;width:min(96vw,max(520px,calc((100svh - 170px)*1.77)),1152px)}
 #hud{justify-content:space-between;margin-bottom:14px;font-size:20px}
 #game{overflow:hidden;position:relative;border-color:black;background:black;box-shadow:none}
 #rules{margin:24px auto;padding:14px 22px;width:fit-content;text-align:left;background:var(--paper);border:2px solid;border-radius:14px;font:800 clamp(17px,2vw,20px)/1.5 system-ui}
@@ -84,6 +84,9 @@ tbody th{text-align:left}
 #fruitSettings img,#powers img{vertical-align:middle;image-rendering:pixelated}
 #fruitSettings button{padding:5px 10px}
 @media(max-width:740px){#fruitOptions{grid-template-columns:repeat(2,1fr)}}
+#dashBar{flex-wrap:wrap;margin-top:12px;gap:8px}
+#dashBar button{background:#ffda51;padding:7px 10px;min-width:125px;font-variant-numeric:tabular-nums;border-left:10px solid var(--player)}
+#dashBar button:disabled{background:#eee9dc;cursor:default;transform:none}
 </style>
 <main id="menu">
 <header><canvas></canvas><h1>TAG!</h1><canvas></canvas></header>
@@ -121,6 +124,7 @@ At 0:00, whoever is IT is out. The last player wins!</p>
 <div id="game"><canvas width="384" height="216" id="field"></canvas>
 <div id="names"></div>
 <div id="ready" hidden><span id="who"></span><strong id="number"></strong></div></div>
+<div id="dashBar" class="row"></div>
 <div id="powers"></div>
 <div id="overlay" hidden><div class="panel"><h3 id="title"></h3><p id="info"></p><button class="primary" id="next"></button><br><button id="back">Main menu</button></div></div>
 </section>
@@ -141,6 +145,7 @@ try{
  const saved=JSON.parse(localStorage.getItem('tagColors'))
  if(Array.isArray(saved)&&saved.length===4&&new Set(saved).size===4&&saved.every(v=>Object.values(palette).includes(v)))colors.splice(0,4,...saved)
 }catch{} // Storage may be unavailable in private browsing.
+const dashKeys=['q','/','u','r']
 const bindings=['wasd',['ArrowUp','ArrowLeft','ArrowDown','ArrowRight'],'ijkl','tfgh']
 const maps=['Snowy Pine Peaks','Palm Cove Beach','Red Rock Desert','Neon Circuit Board','Autumn Leaf Shower','Cotton Candy Clouds','Savanna Zoo','Miami Sunset','Alien Starfield','Dinosaur Valley']
 const plainMap=maps.length,randomMap=plainMap+1
@@ -301,6 +306,7 @@ function roster(){
  let el=document.createElement('div');el.className='key'
  el.innerHTML='<canvas></canvas>P'+(j+1)+' <kbd>'+['W A S D','↑ ← ↓ →','I J K L','T F G H'][j]+'</kbd>'
  if(j>=humans)el.innerHTML='<canvas></canvas>'+nameOf({id:j})
+ else el.innerHTML+='<small>Dash <kbd>'+dashKeys[j].toUpperCase()+'</kbd></small>'
  const picker=document.createElement('div')
  picker.className='swatches'
  for(const [name,value] of Object.entries(palette)){
@@ -683,6 +689,25 @@ function hardBots(){return humans<amount&&difficulty===2}
 function canTag(from,to){
  return from!==to&&!active(to,'watermelon')&&!(hardBots()&&from.bot&&to.bot)
 }
+function direction(p){
+ const [u,l,d,r]=bindings[p.id]
+ return [held.has(r)-held.has(l),held.has(d)-held.has(u)]
+}
+function updateDash(p){
+ const seconds=Math.ceil(p.readyAt<remaining-1e-8?remaining-p.readyAt:0)
+ const button=p.dashButton
+ button.disabled=delay>0||seconds>0||state!=='running'
+ const text='P'+(p.id+1)+' Dash · '+(seconds?seconds+'s':dashKeys[p.id].toUpperCase())
+ if(button.textContent!==text)button.textContent=text
+}
+function dash(p){
+ if(!p||p.bot||state!=='running'||delay>0||remaining>p.readyAt+1e-8)return
+ const [dx,dy]=direction(p)
+ if(dx||dy)p.heading=[dx,dy]
+ p.readyAt=remaining-5
+ p.dashUntil=remaining-.16
+ updateDash(p)
+}
 function begin(){
  drops.length=0
  map=selectedMap===randomMap?Math.floor(Math.random()*plainMap):selectedMap
@@ -692,7 +717,16 @@ function begin(){
  tone(440,.24)
  players.forEach((p,i)=>Object.assign(p,{x:i%2?340:44,y:(i===1||i===2)?178:38,until:{},think:0,moving:false,flip:i%2}))
  $('names').replaceChildren()
+ $('dashBar').replaceChildren()
  for(const p of players){
+  if(!p.bot){
+   p.heading=[p.flip?-1:1,0]
+   p.readyAt=p.dashUntil=60
+   p.dashButton=document.createElement('button')
+   p.dashButton.style.setProperty('--player',colors[p.id])
+   p.dashButton.onclick=()=>dash(p)
+   $('dashBar').append(p.dashButton)
+  }
   p.label=document.createElement('span')
   p.label.textContent=p.bot?'B'+(p.id-humans+1):'P'+(p.id+1)
   $('names').append(p.label)
@@ -818,11 +852,12 @@ function tick(dt){
  return
  }
  for(let p of players){
- let [u,l,d,r]=bindings[p.id],dx=held.has(r)-held.has(l),dy=held.has(d)-held.has(u)
- if(p.bot)[dx,dy]=steer(p,dt)
+ const dashing=!p.bot&&remaining>p.dashUntil
+ let [dx,dy]=p.bot?steer(p,dt):dashing?p.heading:direction(p)
+ if(!p.bot&&!dashing&&(dx||dy))p.heading=[dx,dy]
  // The round clock counts down. Only the current tagger gets the penalty.
  const slowedTime=p===tagged?Math.min(dt,Math.max(0,remaining+dt-slowUntil)):0
- let speed=(active(p,'banana')?1.5:1)*(p.bot?[.68,.86,1][difficulty]:1)*(dt-.25*slowedTime)*(p===tagged?89:80)/(Math.hypot(dx,dy)||1)
+ let speed=(dashing?3:1)*(active(p,'banana')?1.5:1)*(p.bot?[.68,.86,1][difficulty]:1)*(dt-.25*slowedTime)*(p===tagged?89:80)/(Math.hypot(dx,dy)||1)
  if(dx)p.flip=dx<0
  const oldX=p.x,oldY=p.y
  move(p,'x',dx*speed);move(p,'y',dy*speed)
@@ -841,8 +876,13 @@ function draw(){
  $('it').textContent=nameOf(tagged)+' is IT!'+(remaining>slowUntil?' (−25% speed)':'')
  for(let p of players){
  let {x,y,id}=p
+ if(!p.bot)updateDash(p)
  p.label.hidden=invisible(p)
  if(p.label.hidden)continue
+ if(!p.bot&&remaining>p.dashUntil){
+  const [dx,dy]=p.heading
+  for(let i=1;i<=3;i++)rect(x-dx*i*5-2,y-dy*i*5-2,4,4,colors[id])
+ }
  const size=sizeOf(p)
  if(active(p,'watermelon')){
   c.save();c.beginPath();c.arc(x,y,11*size,0,Math.PI*2)
@@ -872,6 +912,13 @@ function frame(now){
 }
 function key(e){return e.key.length===1?e.key.toLowerCase():e.key}
 window.onkeydown=e=>{
+ if(e.metaKey||e.ctrlKey||e.altKey)return
+ const id=dashKeys.indexOf(key(e))
+ if(state==='running'&&id>=0&&id<humans){
+  e.preventDefault()
+  if(!e.repeat)dash(players.find(p=>p.id===id))
+  return
+ }
  if(e.key==='Escape'&&!e.repeat){if(state==='paused')$('next').click();else pause()}
  if(state==='running'&&bindings.some(b=>b.includes(key(e)))){e.preventDefault();held.add(key(e))}
 }
